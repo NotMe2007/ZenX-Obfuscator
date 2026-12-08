@@ -38,6 +38,9 @@ jobs:
           echo local msg = "hello" print(msg) > smoke.lua
           build\prometheus.exe --nocolors --preset Roblox smoke.lua --out smoke.out.lua
           if not exist smoke.out.lua exit /b 1
+          echo local n: number = 7 // 2 print(`luau {n}`) > smoke2.lua
+          build\prometheus.exe --nocolors --LuaU --preset Medium smoke2.lua --out smoke2.out.lua
+          if not exist smoke2.out.lua exit /b 1
 
       - name: Zip
         shell: pwsh
