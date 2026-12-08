@@ -4,6 +4,8 @@
 --
 -- This Script provides a utility function for visiting each node of an AST.
 
+local unpack = unpack or table.unpack -- Lua 5.2+ (the web page runs 5.4) has only table.unpack
+
 local Ast = require("prometheus.ast");
 local util = require("prometheus.util");
 

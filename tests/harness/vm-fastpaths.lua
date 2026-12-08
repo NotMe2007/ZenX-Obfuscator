@@ -1,3 +1,5 @@
+local loadstring = loadstring or load -- Lua 5.2+ only has load
+local unpack = unpack or table.unpack -- Lua 5.2+ only has table.unpack
 local Prometheus = require('src.prometheus')
 Prometheus.Logger.logLevel = Prometheus.Logger.LogLevel.Error
 local Parser = require('prometheus.parser')
@@ -74,8 +76,8 @@ local calls = [[
     local surplus = pack(one(8, 9, 10))
     local padA, padB, padC = oneValue()
     local capturedResult = pack(closure(nil, 4))
-    local env = getfenv()
-    local envs = env == getfenv(nil) and env == getfenv(1)
+    local env = getfenv and getfenv() -- (Lua 5.1 only)
+    local envs = not getfenv or env == getfenv(nil) and env == getfenv(1)
         and env == getfenv(0) and env == getfenv(function() end)
     return scalar, oneResult, twoResults, threeResults, method, expanded,
         varargs, fourPlus, missing, surplus, pack(padA, padB, padC),

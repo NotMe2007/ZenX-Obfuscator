@@ -4,6 +4,8 @@
 --
 -- This Script contains the expression handler for the PassSelfFunctionCallExpression.
 
+local unpack = unpack or table.unpack -- Lua 5.2+ (the web page runs 5.4) has only table.unpack
+
 local Ast = require("prometheus.ast");
 local AstKind = Ast.AstKind;
 

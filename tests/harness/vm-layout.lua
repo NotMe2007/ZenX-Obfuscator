@@ -1,3 +1,5 @@
+local loadstring = loadstring or load -- Lua 5.2+ only has load
+local unpack = unpack or table.unpack -- Lua 5.2+ only has table.unpack
 local Prometheus = require('src.prometheus')
 Prometheus.Logger.logLevel = Prometheus.Logger.LogLevel.Error
 local Parser = require('prometheus.parser')

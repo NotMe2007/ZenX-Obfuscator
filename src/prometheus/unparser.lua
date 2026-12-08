@@ -476,6 +476,11 @@ function Unparser:unparseExpression(expression, tabbing)
 			-- Keep compact output when it round-trips; doubles can need 17 digits.
 			if(tonumber(str) ~= value) then
 				str = string.format("%.17g", value);
+				-- On Lua 5.3+ a float written like 9007199254740992 would read
+				-- back as an integer; keep it a float.
+				if(math.type and math.type(value) == "float" and not str:find("[%.eEni]")) then
+					str = str .. ".0";
+				end
 			end
 		end
 		if(str:sub(1, 2) == "0.") then

@@ -76,8 +76,12 @@ end
 
 function Compiler:constant(value)
     assert(value ~= nil, 'Nil is represented by its own instruction')
-    local ids = self.constantIds[type(value)]
-    if not ids then ids = {}; self.constantIds[type(value)] = ids end
+    -- On a Lua 5.3+ host, 3 and 3.0 are one table key but print differently,
+    -- so integers and floats get separate constants.
+    local kind = type(value)
+    if kind == 'number' and math.type then kind = math.type(value) end
+    local ids = self.constantIds[kind]
+    if not ids then ids = {}; self.constantIds[kind] = ids end
     -- NaN cannot be a table key; signed zero must not collapse into positive zero.
     local key = value
     if type(value) == 'number' and value == 0 then
@@ -96,7 +100,8 @@ function Compiler:load(value)
     elseif type(value) == 'number' and value == 0 and 1 / value < 0 then
         -- Lua 5.1 merges signed-zero literals in one native function's constants.
         -- Materialize the sign with a VM operation so it cannot be lost in emitted data.
-        self:emit('LOAD', register, self:constant(0))
+        -- (0.0, not 0: on Lua 5.3+ only a float zero can carry a sign.)
+        self:emit('LOAD', register, self:constant(0.0))
         self:emit('NEG', register, register)
     else self:emit('LOAD', register, self:constant(value)) end
     return register

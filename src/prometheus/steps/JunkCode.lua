@@ -10,7 +10,8 @@
 --
 -- Safety: every inserted name is a fresh local (one per function), loop bodies
 -- are skipped so hot loops stay fast, nothing is inserted after return, break
--- or continue, and functions close to the 200 local limit are left alone.
+-- or continue, and functions close to the 200 local limit (counting locals in
+-- nested blocks too) are left alone.
 
 local Step = require("prometheus.step")
 local Ast = require("prometheus.ast")
@@ -154,17 +155,47 @@ local function hasNegativeZero(body)
 	return found
 end
 
--- Locals declared directly in a function body (they stay live for the whole body).
-local function bodyLocals(body, args)
-	local count = args and #args or 0
-	for _, statement in ipairs(body.statements) do
-		if statement.kind == AstKind.LocalVariableDeclaration then
-			count = count + #statement.symbols
-		elseif statement.kind == AstKind.LocalFunctionDeclaration then
-			count = count + 1
+-- Lua 5.1, 5.4 and Luau allow 200 live locals in one function. Junk adds at
+-- most JUNK_LOCALS more where it lands: the junk number, plus a fake numeric
+-- for loop (index, limit, step and the loop variable).
+local LOCAL_LIMIT = 200
+local JUNK_LOCALS = 5
+local MARGIN = 5 -- room for the vararg "arg" local and expression temporaries
+
+-- The most locals live at the same time anywhere in a function body,
+-- counting nested if/do/while/repeat/for blocks (not nested functions) and the
+-- hidden locals of for loops.
+local function peakLocals(block, live)
+	local peak = live
+	local function nested(body, extra)
+		local inner = peakLocals(body, live + extra)
+		if inner > peak then peak = inner end
+	end
+	for _, statement in ipairs(block.statements) do
+		local kind = statement.kind
+		if kind == AstKind.LocalVariableDeclaration then
+			live = live + #statement.symbols
+		elseif kind == AstKind.LocalFunctionDeclaration then
+			live = live + 1
+		end
+		if live > peak then peak = live end
+		if kind == AstKind.IfStatement then
+			nested(statement.body, 0)
+			for _, branch in ipairs(statement.elseifs) do nested(branch.body, 0) end
+			if statement.elsebody then nested(statement.elsebody, 0) end
+		elseif kind == AstKind.DoStatement or kind == AstKind.WhileStatement or kind == AstKind.RepeatStatement then
+			nested(statement.body, 0)
+		elseif kind == AstKind.ForStatement then
+			nested(statement.body, 4)
+		elseif kind == AstKind.ForInStatement then
+			nested(statement.body, 4 + #statement.symbols)
 		end
 	end
-	return count
+	return peak
+end
+
+local function tooManyLocals(body, args)
+	return peakLocals(body, args and #args or 0) + JUNK_LOCALS + MARGIN > LOCAL_LIMIT
 end
 
 function JunkCode:apply(ast)
@@ -209,7 +240,7 @@ function JunkCode:apply(ast)
 
 	local function process(body, args)
 		if not body or body.kind ~= AstKind.Block then return end
-		if bodyLocals(body, args) >= 190 or hasNegativeZero(body) then return end
+		if tooManyLocals(body, args) or hasNegativeZero(body) then return end
 		local symbol = Ast.LocalSymbol("zenx_junk")
 		total = 0
 		fill(body, symbol)

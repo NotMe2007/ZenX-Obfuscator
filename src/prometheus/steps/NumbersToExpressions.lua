@@ -6,7 +6,7 @@
 -- This step can now also convert numbers to different representations!
 -- Supported representations: hex, binary, scientific, normal. Please note that binary is only supported in Lua 5.2 and above.
 
-unpack = unpack or table.unpack
+local unpack = unpack or table.unpack
 
 local Step = require("prometheus.step")
 local Ast = require("prometheus.ast")
@@ -89,12 +89,16 @@ local function contains(table, value)
 	return false
 end
 
+-- Every literal is written with enough digits to read back exactly (see the
+-- unparser), so each check below runs the same double math the script will
+-- run, and must give back exactly val. (Comparing 14-digit tostring() text
+-- hid errors in the last digits of decimals.)
 function NumbersToExpressions:init(_)
 	self.ExpressionGenerators = {
 		function(val, depth) -- Addition
 			local val2 = math.random(-2 ^ 20, 2 ^ 20)
 			local diff = val - val2
-			if not exact(val, diff) or tonumber(tostring(diff)) + tonumber(tostring(val2)) ~= val then
+			if not exact(val, diff) or val2 + diff ~= val then
 				return false
 			end
 			return Ast.AddExpression(
@@ -107,7 +111,7 @@ function NumbersToExpressions:init(_)
 		function(val, depth) -- Subtraction
 			local val2 = math.random(-2 ^ 20, 2 ^ 20)
 			local diff = val + val2
-			if not exact(val, diff) or tonumber(tostring(diff)) - tonumber(tostring(val2)) ~= val then
+			if not exact(val, diff) or diff - val2 ~= val then
 				return false
 			end
 			return Ast.SubExpression(
@@ -118,8 +122,13 @@ function NumbersToExpressions:init(_)
 		end,
 
 		function(val, depth) -- Modulo
+			-- Whole numbers only: % on decimals rounds differently on Lua 5.1,
+			-- Lua 5.4 and Luau.
+			if val ~= math.floor(val) then
+				return false
+			end
 			local lhs, rhs = generateModuloExpression(val)
-			if not exact(val, lhs, rhs) or tonumber(tostring(lhs)) % tonumber(tostring(rhs)) ~= val then
+			if not exact(val, lhs, rhs) or lhs % rhs ~= val then
 				return false
 			end
 			return Ast.ModExpression(
@@ -182,7 +191,9 @@ function NumbersToExpressions:CreateNumberExpression(val, depth)
 		end
 
 		if format == "scientific" then
-			if val == 0 then
+			-- 3e0 is a float on Lua 5.3+, so a whole number would print as 3.0
+			-- there. Only write decimals this way.
+			if val == 0 or val == math.floor(val) then
 				return Ast.NumberExpression(val)
 			end
 

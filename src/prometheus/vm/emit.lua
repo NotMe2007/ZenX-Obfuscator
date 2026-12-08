@@ -22,11 +22,13 @@ end
 
 function Emit.source(proto, layout, options)
     layout = layout or Layout.new(usedOptional(proto), options)
-    local data, tables, root, seal = Data.encode(proto, layout)
-    local initializer = 'rebuild(' .. data .. ',' .. tables .. ',' .. root .. ',' .. seal .. ')'
+    -- The data format (digit base, hash constants, tag codes) changes per build.
+    local format = Data.newFormat()
+    local data, tables, root, seal = Data.encode(proto, layout, format)
+    local initializer = string.format('rebuild(%s,%d,%d,%d)', data, tables, root, seal)
     local source, count = Runtime.build(layout):gsub('__PROTOTYPES__', function() return initializer end)
     assert(count == 1, 'Runtime template must contain one prototype marker')
-    return Data.rebuild .. source
+    return Data.rebuildSource(format) .. source
 end
 
 -- options: VM layout options (see vm/layout.lua), from the Vmify step settings.
@@ -39,6 +41,9 @@ function Emit.ast(proto, options)
     visitAst(ast, function(node)
         if node.kind == Ast.AstKind.ForInStatement then node.nativeIteration = true end
     end)
+    -- local rebuild = function(...) ... end: the startup data decoder
+    ast.vmRebuild = ast.body.statements[1].expressions[1]
+    assert(ast.vmRebuild and ast.vmRebuild.kind == Ast.AstKind.FunctionLiteralExpression, 'VM source must start with rebuild')
     local invocation = ast.body.statements[#ast.body.statements].args[1]
     ast.vmRuntime = invocation.base
     -- Only the large shard literal stays native. Cff protects the reconstruction call/helper.

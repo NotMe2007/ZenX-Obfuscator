@@ -174,6 +174,13 @@ function Pipeline:apply(code, filename)
 	filename = filename or "Anonymous Script";
 	logger:info(string.format("Applying Obfuscation Pipeline to %s ...", filename));
 
+	-- Files saved as "UTF-8 with BOM" (Notepad, some editors) start with 3
+	-- invisible bytes that Lua and Luau skip. Swap them for spaces, so every
+	-- position (errors, source maps) still matches the file.
+	if type(code) == "string" and code:sub(1, 3) == "\239\187\191" then
+		code = "   " .. code:sub(4);
+	end
+
 	-- Seed the Random Generator
 	if(self.Seed > 0) then
 		math.randomseed(self.Seed);

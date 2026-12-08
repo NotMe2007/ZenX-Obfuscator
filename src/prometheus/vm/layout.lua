@@ -65,6 +65,7 @@ function Layout.new(include, options)
     end
     -- Counted tuples also contain positive array indices, so keep metadata negative.
     layout.countKey = -math.random(1024, 16777215)
+    layout.polymorphic = polymorphic
     if polymorphic then
         -- Every handler reads its operands in its own order, so two numbers
         -- for the same instruction also differ in where the operands are.

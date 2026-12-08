@@ -27,9 +27,14 @@ function Cff:apply(ast, pipeline)
         compiler.sourceMap = pipeline and pipeline.SourceMap;
         compiler.nativeExpressions = {[ast.vmRuntime] = true};
         if ast.vmData then compiler.nativeExpressions[ast.vmData] = true; end
+        -- The startup data decoder runs once per digit of VM data; flattened it
+        -- made big scripts take seconds to start. Its output is what matters,
+        -- and the tamper lock protects the data either way.
+        if ast.vmRebuild then compiler.nativeExpressions[ast.vmRebuild] = true; end
         local flattened = compiler:compile(ast);
         flattened.vmRuntime = compiler.nativeResults[ast.vmRuntime];
         flattened.vmData = compiler.nativeResults[ast.vmData];
+        flattened.vmRebuild = ast.vmRebuild and compiler.nativeResults[ast.vmRebuild];
         return shareStrings(flattened);
     end
     if ast.vmRuntime then

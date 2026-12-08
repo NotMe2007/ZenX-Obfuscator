@@ -27,11 +27,13 @@ jobs:
           sudo unzip -j /tmp/luau-ubuntu.zip luau -d /usr/local/bin
           sudo chmod +x /usr/local/bin/luau
           lua5.1 -v && lua5.4 -v && printf 'print(`luau {1 + 1}`)\n' > /tmp/check.lua && luau /tmp/check.lua
-      - name: Unit tests
+      - name: Unit tests (Lua 5.1 and Lua 5.4)
         run: |
-          for test in tests/harness/*.lua; do
-            echo "== $test"
-            timeout 120 lua5.1 "$test"
+          for lua in lua5.1 lua5.4; do
+            for test in tests/harness/*.lua; do
+              echo "== $lua $test"
+              timeout 300 "$lua" "$test"
+            done
           done
           python3 tests/harness/source-maps.py
           python3 tests/harness/runner.py

@@ -1,3 +1,4 @@
+local loadstring = loadstring or load -- Lua 5.2+ only has load
 local Prometheus = require('src.prometheus')
 local Parser = require('prometheus.parser')
 local logger = Prometheus.Logger

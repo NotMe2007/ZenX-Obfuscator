@@ -1,3 +1,4 @@
+local loadstring = loadstring or load -- Lua 5.2+ only has load
 -- ZenX: Strong uses scientific number literals. math.log10 is gone in Lua 5.3+
 -- (the web page runs Lua 5.4), so building must not need it.
 math.log10 = nil
@@ -28,6 +29,6 @@ end
 local negative = Prometheus.Pipeline:fromConfig({
     LuaVersion = "Lua51", Seed = 1,
     Steps = {{Name = "NumbersToExpressions", Settings = {}}},
-}):apply("local function z() return -0 end return 1 / z()")
+}):apply("local function z() return -0.0 end return 1 / z()") -- (-0.0: on Lua 5.3+ an integer -0 has no sign)
 assert(assert(loadstring(negative))() == -math.huge, "NumbersToExpressions turned -0 into +0")
 print("NumbersToExpressions works without math.log10 and keeps -0")

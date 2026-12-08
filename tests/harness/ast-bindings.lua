@@ -1,3 +1,13 @@
+local loadstring = loadstring or load -- Lua 5.2+ only has load
+-- Runs code with its own globals table (setfenv on Lua 5.1, load's env on 5.2+).
+local function loadWithEnv(code, env)
+    if setfenv then
+        local chunk = assert(loadstring(code))
+        setfenv(chunk, env)
+        return chunk
+    end
+    return assert(load(code, nil, 't', env))
+end
 local Prometheus = require('src.prometheus')
 Prometheus.Logger.logLevel = Prometheus.Logger.LogLevel.Error
 local Ast = require('prometheus.ast')
@@ -155,9 +165,7 @@ ast = tree({Ast.FunctionDeclaration(Ast.AssignmentGlobalVariable('example'), {},
     Ast.Block({Ast.ReturnStatement({Ast.NumberExpression(29)})})),
     Ast.ReturnStatement({Ast.FunctionCallExpression(Ast.GlobalVariableExpression('example'), {})})})
 local output = Prometheus.Pipeline:fromConfig({LuaVersion = 'Lua51', Seed = 1, Steps = {}}):unparse(ast)
-local chunk = assert(loadstring(output))
-setfenv(chunk, {})
-assert(chunk() == 29)
+assert(loadWithEnv(output, {})() == 29)
 local key, value = Ast.LocalSymbol('key'), Ast.LocalSymbol('value')
 ast = tree({Ast.ForInStatement({key, value}, {Ast.FunctionCallExpression(Ast.GlobalVariableExpression('ipairs'), {
     Ast.TableConstructorExpression({Ast.TableEntry(Ast.NumberExpression(31))}),
@@ -188,9 +196,7 @@ for _, version in ipairs({'Lua51', 'LuaU'}) do
     for _, symbol in ipairs(symbols) do assert(unparser:isValidIdentifier(symbol.name)) end
     assert(symbols[#symbols].name == 'normal_name', 'Valid preferred names should be preserved')
     assert(unparser:unparse(constructed) == output, 'Name normalization must be stable across repeated printing')
-    local chunk = assert(loadstring(output))
-    setfenv(chunk, {bad_name = 99})
-    local result = {chunk()}
+    local result = {loadWithEnv(output, {bad_name = 99})()}
     for i = 1, #symbols do assert(result[i] == i) end
     assert(result[#symbols + 1] == 99, 'Normalized locals must not capture global accesses')
 end

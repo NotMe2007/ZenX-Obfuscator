@@ -1,3 +1,4 @@
+local loadstring = loadstring or load -- Lua 5.2+ only has load
 -- ZenX: opcode aliases, per-handler operand order, decoy handlers and masked
 -- opcodes (vm/layout.lua, vm/runtime_dispatch.lua) keep programs working.
 local Prometheus = require('src.prometheus')

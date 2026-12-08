@@ -9,10 +9,7 @@ local Runtime = {}
 -- forms a closure cycle that Cff can keep alive after the wrapper is discarded.
 local template = [=[
 return (function(prototypes, ...)
-local nativeGetfenv, nativeSetfenv = getfenv, setfenv
-local nativeUnpack = unpack or table.unpack
-local nativeTonumber, nativeError = tonumber, error
-local nativeSelect, nativeIpairs = select, ipairs
+__HEADER__
 
 local function pack(...)
     return { [__COUNT_KEY__] = nativeSelect("#", ...), ... }
@@ -21,7 +18,7 @@ end
 local make
 
 local function loop(P, U, Env, R, V)
-    local code, K = P[__FIELD_code__], P[__FIELD_constants__]
+    __CODE_AND_CONSTANTS__
     local pc = 1
     local I, opcode, a, b, c, d, x, y, z
     while true do
@@ -30,7 +27,7 @@ local function loop(P, U, Env, R, V)
         pc = pc + 1
         __FETCH_OPERANDS__
         __DISPATCH__
-        I, opcode, a, b, c, d, x, y, z = nil, nil, nil, nil, nil, nil, nil, nil, nil
+        __CLEANUP__
     end
 end
 
@@ -38,7 +35,7 @@ local function start(P, U, Env, ...)
     local R
     local params = P[__FIELD_params__]
     local V
-    if not P[__FIELD_vararg__] and #params <= 3 then
+    if not P[__FIELD_vararg__] and #params <= __FAST_PARAMS__ then
         R = {}
         local argc = nativeSelect("#", ...)
         for i = 1, #params do
@@ -99,23 +96,68 @@ return make(prototypes[1], {}, entryEnv)(...)
 end)(__PROTOTYPES__, ...)
 ]=]
 
+local shuffle = require("prometheus.util").shuffle
+
+local HEADER = {
+    "local nativeGetfenv, nativeSetfenv = getfenv, setfenv",
+    "local nativeUnpack = unpack or table.unpack",
+    "local nativeTonumber, nativeError = tonumber, error",
+    "local nativeSelect, nativeIpairs = select, ipairs",
+}
+
+-- Equal ways to write the opcode unmask (I[1] - pc * mul - add) % mod.
+local DECODE = {
+    function(m) return "(I[1] - pc * " .. m.mul .. " - " .. m.add .. ") % " .. m.mod end,
+    function(m) return "(I[1] - (pc * " .. m.mul .. " + " .. m.add .. ")) % " .. m.mod end,
+    function(m) return "(I[1] - " .. m.add .. " - " .. m.mul .. " * pc) % " .. m.mod end,
+    function(m) return "(I[1] + " .. ((m.mod - m.add) % m.mod) .. " - pc * " .. m.mul .. ") % " .. m.mod end,
+}
+
+-- A polymorphic layout (Vmify with aliases or decoys) also gets runtime text
+-- that differs per build: line order, operand fetch order, the opcode unmask
+-- expression and the fast-path size for calls. Otherwise the text is fixed.
 function Runtime.build(layout)
     layout = layout or Layout.new()
-    local operands = layout.operands
-    local fetch = "a, b, c, d = I[" .. tostring(operands[1]) .. "], I["
-        .. tostring(operands[2]) .. "], I[" .. tostring(operands[3]) .. "], I["
-        .. tostring(operands[4]) .. "]"
-    local decode = "I[1]"
-    if layout.mask then
-        decode = "(I[1] - pc * " .. tostring(layout.mask.mul) .. " - " .. tostring(layout.mask.add)
-            .. ") % " .. tostring(layout.mask.mod)
+    local vary = layout.polymorphic
+    local function pick(list) return vary and list[math.random(1, #list)] or list[1] end
+    local function order(list)
+        local copy = {}
+        for i, item in ipairs(list) do copy[i] = item end
+        return vary and shuffle(copy) or copy
     end
-    local source = template:gsub("__FETCH_OPERANDS__", function()
-        return fetch
-    end):gsub("__DECODE_OPCODE__", function()
-        return decode
-    end):gsub("__DISPATCH__", function()
-        return dispatch.build(layout)
+
+    local operands = layout.operands
+    local pairsList = {}
+    for k, name in ipairs({"a", "b", "c", "d"}) do pairsList[k] = {name, "I[" .. tostring(operands[k]) .. "]"} end
+    pairsList = order(pairsList)
+    local names, reads = {}, {}
+    for k, pair in ipairs(pairsList) do names[k], reads[k] = pair[1], pair[2] end
+    local fetch = table.concat(names, ", ") .. " = " .. table.concat(reads, ", ")
+
+    local decode = "I[1]"
+    if layout.mask then decode = pick(DECODE)(layout.mask) end
+
+    local cleared = order({"I", "opcode", "a", "b", "c", "d", "x", "y", "z"})
+    local nils = {}
+    for k = 1, #cleared do nils[k] = "nil" end
+    local cleanup = table.concat(cleared, ", ") .. " = " .. table.concat(nils, ", ")
+
+    local codeAndConstants = pick({
+        "local code, K = P[__FIELD_code__], P[__FIELD_constants__]",
+        "local K, code = P[__FIELD_constants__], P[__FIELD_code__]",
+    })
+
+    local parts = {
+        __HEADER__ = table.concat(order(HEADER), "\n"),
+        __FETCH_OPERANDS__ = fetch,
+        __DECODE_OPCODE__ = decode,
+        __CLEANUP__ = cleanup,
+        __CODE_AND_CONSTANTS__ = codeAndConstants,
+        __FAST_PARAMS__ = tostring(vary and math.random(2, 4) or 3),
+    }
+    local source = template:gsub("__[%u_]+__", function(name)
+        if name == "__DISPATCH__" then return dispatch.build(layout) end
+        return parts[name]
     end)
     source = source:gsub('__FIELD_(%w+)__', function(name)
         return tostring(assert(layout.fields[name], 'Missing VM prototype key'))

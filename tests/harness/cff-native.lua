@@ -1,3 +1,4 @@
+local loadstring = loadstring or load -- Lua 5.2+ only has load
 local Prometheus = require('src.prometheus')
 Prometheus.Logger.logLevel = Prometheus.Logger.LogLevel.Error
 
@@ -186,13 +187,15 @@ for _, step in ipairs(structurePipeline.steps) do
         structureAst = cffAstAfterStep
     else
         structureAst = step:apply(structureAst, structurePipeline) or structureAst
-        if step.Name == 'Vmify' then rebuildHelper = structureAst.body.statements[1] end
+        if step.Name == 'Vmify' then rebuildHelper = structureAst.vmRebuild end
     end
 end
-assert(rebuildHelper and mediumCompiler.compiledFunctions[rebuildHelper],
-    'Medium did not compile the startup reconstruction helper through Cff')
-assert(not mediumCompiler.nativeExpressions[rebuildHelper],
-    'Medium incorrectly excluded the startup reconstruction helper')
+-- ZenX: the startup data decoder stays native too. Flattened, it ran once per
+-- digit of VM data through the dispatcher and big scripts took seconds to start.
+assert(rebuildHelper and rebuildHelper.kind == Ast.AstKind.FunctionLiteralExpression,
+    'Vmify must mark the startup reconstruction helper')
+assert(mediumCompiler.nativeExpressions[rebuildHelper],
+    'Medium must keep the startup reconstruction helper native')
 assert(cffAstAfterStep.vmRuntime and cffAstAfterStep.vmData,
     'full Medium pipeline lost native VM runtime/data annotations')
 assert(countKind(cffAstAfterStep, Ast.AstKind.WhileStatement) > 0
@@ -200,8 +203,8 @@ assert(countKind(cffAstAfterStep, Ast.AstKind.WhileStatement) > 0
     'full Medium helpers were not emitted through the Cff dispatcher')
 local mediumNativeCount = 0
 for _ in pairs(mediumCompiler.nativeExpressions) do mediumNativeCount = mediumNativeCount + 1 end
-assert(mediumNativeCount == 2 and #mediumCompiler.blocks > mediumNativeCount,
-    'Medium helpers were not Cff compiled around the two protected VM expressions')
+assert(mediumNativeCount == 3 and #mediumCompiler.blocks > mediumNativeCount,
+    'Medium helpers were not Cff compiled around the three native VM expressions')
 -- The annotation points at the native runtime expression preserved inside its
 -- generated bridge. Compare that subtree directly with the input to ExcludeVm.
 local afterRuntimeCounts = controlFlowCounts(cffAstAfterStep.vmRuntime)
