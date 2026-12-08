@@ -52,6 +52,12 @@ assert(type(hex:CreateNumberExpression(255, 1).value) == "string", "ordinary hex
 local exactStep = NumbersToExpressions:new({})
 assert(exactStep.ExpressionGenerators[3](1234567.891, 1) == false, "modulo must not be used for decimals")
 assert(exactStep.ExpressionGenerators[3](1234567, 1), "modulo still works for whole numbers")
+-- A random offset can make the divisor 0 (x % 0 is an error on Lua 5.3+).
+local realRandom = math.random
+math.random = function(low, high) if low == 1 and high == 2 ^ 24 then return 5 end return realRandom(low, high) end
+local ok, result = pcall(exactStep.ExpressionGenerators[3], -5, 1)
+math.random = realRandom
+assert(ok and result == false, "modulo must refuse a zero divisor: " .. tostring(result))
 math.randomseed(7)
 for _ = 1, 40 do
     local values, codes = {}, {}

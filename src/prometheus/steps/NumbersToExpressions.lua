@@ -128,7 +128,8 @@ function NumbersToExpressions:init(_)
 				return false
 			end
 			local lhs, rhs = generateModuloExpression(val)
-			if not exact(val, lhs, rhs) or lhs % rhs ~= val then
+			-- rhs is 0 when val is minus the random offset: x % 0 errors on Lua 5.3+.
+			if rhs == 0 or not exact(val, lhs, rhs) or lhs % rhs ~= val then
 				return false
 			end
 			return Ast.ModExpression(
