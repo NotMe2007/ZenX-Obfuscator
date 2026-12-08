@@ -3,6 +3,28 @@
 -- cli.lua
 -- This script contains the Code for the Prometheus CLI
 
+-- Lua 5.2+ support: the CLI uses loadstring() and setfenv(), which were removed
+-- after Lua 5.1. Put them back so the obfuscator also runs on Lua 5.2 - 5.4.
+if not loadstring then
+	loadstring = load
+end
+if not setfenv then
+	setfenv = function(fn, env)
+		local i = 1
+		while true do
+			local name = debug.getupvalue(fn, i)
+			if name == "_ENV" then
+				debug.upvaluejoin(fn, i, function() return env end, 1)
+				break
+			elseif not name then
+				break
+			end
+			i = i + 1
+		end
+		return fn
+	end
+end
+
 -- Configure package.path for requiring Prometheus
 local function script_path()
 	local str = debug.getinfo(2, "S").source:sub(2)

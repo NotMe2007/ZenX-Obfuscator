@@ -17,44 +17,20 @@ set RUN=
 set "ZXFILE="
 set "HERE=%~dp0"
 
+rem the ready-made release build
 if exist "%HERE%prometheus.exe" set RUN="%HERE%prometheus.exe"
 if defined RUN goto :have_runner
 
 if not exist "%HERE%cli.lua" goto :no_cli
 
-if exist "%HERE%luajit.exe" set RUN="%HERE%luajit.exe" "%HERE%cli.lua"
-if defined RUN goto :have_runner
-if exist "%HERE%lua5.1.exe" set RUN="%HERE%lua5.1.exe" "%HERE%cli.lua"
-if defined RUN goto :have_runner
-if exist "%HERE%lua51.exe" set RUN="%HERE%lua51.exe" "%HERE%cli.lua"
+rem a Lua program copied into this folder
+for %%L in (luajit.exe lua.exe lua5.1.exe lua51.exe lua54.exe lua5.4.exe lua53.exe lua5.3.exe) do if not defined RUN if exist "%HERE%%%L" set RUN="%HERE%%%L" "%HERE%cli.lua"
 if defined RUN goto :have_runner
 
-where luajit >nul 2>nul
-if not errorlevel 1 set RUN=luajit "%HERE%cli.lua"
+rem a Lua program that is installed (on the PATH)
+for %%L in (luajit lua lua5.1 lua51 lua54 lua5.4 lua53 lua5.3) do if not defined RUN (where %%L >nul 2>nul && set RUN=%%L "%HERE%cli.lua")
 if defined RUN goto :have_runner
-where lua5.1 >nul 2>nul
-if not errorlevel 1 set RUN=lua5.1 "%HERE%cli.lua"
-if defined RUN goto :have_runner
-where lua51 >nul 2>nul
-if not errorlevel 1 set RUN=lua51 "%HERE%cli.lua"
-if defined RUN goto :have_runner
-
-rem plain "lua" only counts if it is Lua 5.1 (5.2+ can't run the obfuscator)
-if exist "%HERE%lua.exe" goto :check_local_lua
-goto :check_path_lua
-
-:check_local_lua
-"%HERE%lua.exe" -v 2>&1 | findstr /c:"Lua 5.1" >nul
-if not errorlevel 1 set RUN="%HERE%lua.exe" "%HERE%cli.lua"
-if defined RUN goto :have_runner
-
-:check_path_lua
-where lua >nul 2>nul
-if errorlevel 1 goto :no_lua
-lua -v 2>&1 | findstr /c:"Lua 5.1" >nul
-if errorlevel 1 goto :wrong_lua
-set RUN=lua "%HERE%cli.lua"
-goto :have_runner
+goto :no_lua
 
 rem ---------- got a runner: get the file(s) ----------
 :have_runner
@@ -80,7 +56,7 @@ if errorlevel 2 (set "LUAVER=--Lua51") else (set "LUAVER=--LuaU")
 
 echo.
 echo  Pick a protection level:
-echo    1 = Roblox  - encrypts strings, fast, works in executors (best for Roblox)
+echo    1 = Roblox  - encrypts strings, fast, works in executors. Best for Roblox.
 echo    2 = Minify  - only shortens names and removes spaces, no real protection
 echo    3 = Weak    - custom VM + hidden strings
 echo    4 = Medium  - stronger, bigger file
@@ -152,25 +128,16 @@ echo.
 pause
 exit /b 1
 
-:wrong_lua
-echo  Found Lua, but it's not version 5.1:
-lua -v
-echo.
-echo  This obfuscator needs Lua 5.1 or LuaJIT. Lua 5.2, 5.3 and 5.4 don't work.
-goto :lua_help
-
 :no_lua
-echo  No Lua found. This obfuscator needs Lua 5.1 or LuaJIT to run.
-
-:lua_help
+echo  No Lua found. This obfuscator needs Lua to run: 5.1, 5.4 or LuaJIT.
 echo.
 echo  Easiest fix, pick one:
-echo   A) Download the ready-made zip from the Releases page (nothing to install):
+echo   A. Download the ready-made zip from the Releases page, nothing to install:
 echo      https://github.com/NotMe2007/ZenX-Obfuscator/releases/latest
-echo   B) Download Lua 5.1 for Windows and put its files in this folder:
-echo      https://sourceforge.net/projects/luabinaries/files/5.1.5/Tools%%20Executables/lua5_1_5_Win64_bin.zip/download
-echo   C) In Command Prompt run:  winget install --id DEVCOM.LuaJIT
+echo   B. In Command Prompt run:  winget install --id DEVCOM.LuaJIT
 echo      then close this window and try again.
+echo   C. Download Lua for Windows and put its files in this folder:
+echo      https://sourceforge.net/projects/luabinaries/files/5.1.5/Tools%%20Executables/lua5_1_5_Win64_bin.zip/download
 echo.
 pause
 exit /b 1

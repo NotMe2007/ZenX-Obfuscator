@@ -49,12 +49,10 @@ Use this if there's no release zip yet, or you want the newest code.
 
 **Step 1. Download the code.** Click the green **Code** button at the top of this page, then **Download ZIP**, and extract it. (Or, if you have git: `git clone https://github.com/NotMe2007/ZenX-Obfuscator.git`)
 
-**Step 2. Get Lua 5.1 or LuaJIT.** The obfuscator is written in Lua, so it needs a Lua program to run. Pick **one** way:
+**Step 2. Get Lua.** The obfuscator is written in Lua, so it needs a Lua program to run. Already have Lua 5.1, 5.4 or LuaJIT? Skip this step. Otherwise pick **one** way:
 
-- **Easiest (no setup):** download [Lua 5.1 for Windows 64-bit](https://sourceforge.net/projects/luabinaries/files/5.1.5/Tools%20Executables/lua5_1_5_Win64_bin.zip/download), open the zip, and copy everything inside it (`lua5.1.exe`, `lua51.dll`, ...) **into the obfuscator folder**, next to `Obfuscate.bat`.
 - **With winget:** open Command Prompt and run `winget install --id DEVCOM.LuaJIT`. Close and reopen Command Prompt afterwards.
-
-> ⚠️ It must be **Lua 5.1 or LuaJIT**. Lua 5.2, 5.3 and 5.4 won't work.
+- **No install:** download [Lua 5.1 for Windows 64-bit](https://sourceforge.net/projects/luabinaries/files/5.1.5/Tools%20Executables/lua5_1_5_Win64_bin.zip/download), open the zip, and copy everything inside it (`lua5.1.exe`, `lua51.dll`, ...) **into the obfuscator folder**, next to `Obfuscate.bat`.
 
 **Step 3. Drag your `.lua` file onto `Obfuscate.bat`.** That's it. `Obfuscate.bat` finds Lua by itself (in the folder first, then on your PATH).
 
@@ -62,11 +60,11 @@ Use this if there's no release zip yet, or you want the newest code.
 
 ## Mac / Linux
 
-Install Lua 5.1 or LuaJIT:
+Install Lua (5.1, 5.4 or LuaJIT all work):
 
 ```bash
 # Ubuntu / Debian
-sudo apt install luajit        # or: sudo apt install lua5.1
+sudo apt install luajit        # or: sudo apt install lua5.4
 
 # Mac (Homebrew)
 brew install luajit
@@ -109,7 +107,7 @@ luajit cli.lua --preset Medium --Lua51 myscript.lua
 luajit cli.lua --preset Roblox myscript.lua --out protected.lua
 ```
 
-Use `lua5.1` instead of `luajit` if that's what you installed, or `prometheus.exe` if you're in the release folder.
+Use `lua` (or `lua5.1`, `lua5.4`) instead of `luajit` if that's what you installed, or `prometheus.exe` if you're in the release folder.
 
 | Option | What it does |
 |---|---|
@@ -128,8 +126,6 @@ Use `lua5.1` instead of `luajit` if that's what you installed, or `prometheus.ex
 
 **"lua is not recognized" / "No Lua found"**: Lua isn't installed, or Command Prompt was opened before you installed it. Do Step 2 again, then close and reopen the window. Or use the [release zip](https://github.com/NotMe2007/ZenX-Obfuscator/releases/latest), which needs nothing installed.
 
-**`attempt to call global 'setfenv'` or `'loadstring'`**: you're using Lua 5.2 or newer. Use Lua 5.1 or LuaJIT.
-
 **`Parsing Error at Position X:Y`**: the obfuscator couldn't read your script at line X, column Y. Check that the script runs without errors first. Known things it can't read yet:
 - Luau type annotations, like `local x: number = 5` or `function f(a: string)`. Remove the types first.
 - Luau string interpolation with backticks, like `` `hi {name}` ``. Use `"hi " .. name` instead.
@@ -147,6 +143,7 @@ Use `lua5.1` instead of `luajit` if that's what you installed, or `prometheus.ex
 This fork is based on Prometheus `v0.2` as of [commit c8f13f6](https://github.com/prometheus-lua/Prometheus/tree/c8f13f660366855d3093a11743ccc12088d481a9) (October 2025). Changes made in this fork:
 
 - **Drag-and-drop `Obfuscate.bat`** for Windows that finds Lua by itself and asks simple questions.
+- **Also runs on newer Lua (tested on 5.4)**, not only Lua 5.1 / LuaJIT (`src/cli.lua` adds `loadstring` / `setfenv` back when they're missing).
 - **New `Roblox` preset** (EncryptStrings + WrapInFunction, Luau): the light combo that runs reliably in Roblox executors.
 - **New `AntiDeobfuscator` step** (`src/prometheus/steps/AntiDeobfuscator.lua`), added to the Medium and Strong presets. It detects the fake environment used by common Roblox deobfuscator sandboxes and stops the script there.
 - **Fix:** `(f())` and `(...)` in parentheses now keep exactly one value, like real Lua. Before, the parentheses were dropped, so code like `tonumber((s:gsub("a", "")))` broke ("base out of range"). Fixed in the parser, the unparser and the Vmify compiler. Test: `tests/parens.lua`.
