@@ -2,8 +2,10 @@ import { StreamLanguage, defaultHighlightStyle, syntaxHighlighting } from "@code
 import { lua } from "@codemirror/legacy-modes/mode/lua"
 import { EditorState } from "@codemirror/state"
 import { EditorView, highlightActiveLine, highlightActiveLineGutter, lineNumbers } from "@codemirror/view"
+import { Check, Copy } from "lucide-react"
 import type { ReactNode } from "react"
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
+import { toast } from "sonner"
 
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -14,6 +16,10 @@ interface CodeEditorProps {
   readOnly?: boolean
   label: string
   className?: string
+  /** Show a Copy button in the header. "primary" makes it the main (filled) button. */
+  copyable?: boolean | "primary"
+  /** Accessible name of the Copy button, like "Copy source". */
+  copyLabel?: string
   actionButton?: {
     label: string
     icon?: ReactNode
@@ -22,7 +28,46 @@ interface CodeEditorProps {
   }
 }
 
-export function CodeEditor({ value, onChange, readOnly = false, label, className, actionButton }: CodeEditorProps) {
+async function writeClipboard(text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+    // Older browsers, or no clipboard permission: copy through a hidden textarea.
+    const area = document.createElement("textarea")
+    area.value = text
+    area.setAttribute("readonly", "")
+    area.style.position = "fixed"
+    area.style.opacity = "0"
+    document.body.appendChild(area)
+    area.select()
+    let ok = false
+    try {
+      ok = document.execCommand("copy")
+    } catch {
+      ok = false
+    }
+    area.remove()
+    return ok
+  }
+}
+
+export function CodeEditor({ value, onChange, readOnly = false, label, className, copyable = false, copyLabel = "Copy", actionButton }: CodeEditorProps) {
+  const [copied, setCopied] = useState(false)
+  const canCopy = value.trim().length > 0
+
+  async function copyValue() {
+    if (!canCopy) {
+      return
+    }
+    if (await writeClipboard(value)) {
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1200)
+    } else {
+      toast.error("Could not copy. Select the text and copy it by hand.")
+    }
+  }
+
   const parentRef = useRef<HTMLDivElement | null>(null)
   const viewRef = useRef<EditorView | null>(null)
   const valueRef = useRef(value)
@@ -96,12 +141,34 @@ export function CodeEditor({ value, onChange, readOnly = false, label, className
     <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border bg-card", className)} aria-label={label}>
       <div className="flex items-center justify-between gap-2 border-b px-3 py-2 text-xs font-medium text-muted-foreground">
         <span>{label}</span>
-        {actionButton ? (
-          <Button size="sm" onClick={actionButton.onClick} disabled={actionButton.disabled} className="h-7 px-2 text-xs">
-            {actionButton.icon}
-            {actionButton.label}
-          </Button>
-        ) : null}
+        <div className="flex items-center gap-2">
+          {copyable ? (
+            <Button
+              size="sm"
+              variant={copyable === "primary" ? "default" : "outline"}
+              onClick={copyValue}
+              disabled={!canCopy}
+              aria-label={copyLabel}
+              title={copyLabel}
+              className="h-7 px-2 text-xs"
+            >
+              {copied ? <Check /> : <Copy />}
+              {copied ? "Copied" : "Copy"}
+            </Button>
+          ) : null}
+          {actionButton ? (
+            <Button
+              size="sm"
+              variant={copyable === "primary" ? "outline" : "default"}
+              onClick={actionButton.onClick}
+              disabled={actionButton.disabled}
+              className="h-7 px-2 text-xs"
+            >
+              {actionButton.icon}
+              {actionButton.label}
+            </Button>
+          ) : null}
+        </div>
       </div>
       <div ref={parentRef} className="min-h-0 flex-1 overflow-hidden" />
     </div>

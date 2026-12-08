@@ -31,7 +31,7 @@ test("runs input script and shows logs", async ({ page }) => {
 
   await page.getByLabel("Lua input").getByRole("button", { name: "Run" }).click()
   await expect(page.getByText("Script execution complete")).toBeVisible({ timeout: 30000 })
-  await expect(page.getByText("Run works")).toBeVisible()
+  await expect(page.getByText("Run works", { exact: true })).toBeVisible()
 })
 
 test("shows a strictness warning for the Strong preset", async ({ page }) => {
@@ -101,4 +101,30 @@ test("share link can be created after obfuscation fails", async ({ browser, page
   await sharedPage.goto(sharedUrl)
   await expect(sharedPage.getByText("Obfuscation failed")).toBeVisible({ timeout: 30000 })
   await expect(sharedPage.getByLabel("Lua input")).toContainText("local =")
+})
+
+test("copy buttons on both panels copy their text", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"])
+  await page.goto("/")
+  await expect(page.getByRole("heading", { name: "ZenX Obfuscator" })).toBeVisible()
+
+  const copyResult = page.getByRole("button", { name: "Copy result" })
+  await expect(copyResult).toBeDisabled()
+
+  const input = page.getByLabel("Lua input").locator(".cm-content")
+  await input.click()
+  await page.keyboard.press(process.platform === "darwin" ? "Meta+A" : "Control+A")
+  await page.keyboard.type('print("copy me")')
+
+  await page.getByRole("button", { name: "Copy source" }).click()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('print("copy me")')
+
+  await page.getByRole("button", { name: "Obfuscate" }).click()
+  await expect(page.getByText("Obfuscation complete")).toBeVisible({ timeout: 30000 })
+  await copyResult.click()
+  await expect(copyResult).toContainText("Copied")
+  const copied = await page.evaluate(() => navigator.clipboard.readText())
+  const shown = await page.getByLabel("Obfuscated output").locator(".cm-content").innerText()
+  expect(copied.length).toBeGreaterThan(0)
+  expect(copied.replace(/\s+/g, "")).toBe(shown.replace(/\s+/g, ""))
 })

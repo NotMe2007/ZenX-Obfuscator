@@ -4,11 +4,11 @@ export default defineConfig({
   testDir: "./src/e2e",
   webServer: {
     command: "pnpm --filter web preview --host 127.0.0.1 --port 4173",
-    url: "http://127.0.0.1:4173/Prometheus/",
+    url: "http://127.0.0.1:4173/ZenX-Obfuscator/",
     reuseExistingServer: !process.env.CI,
   },
   use: {
-    baseURL: "http://127.0.0.1:4173/Prometheus/",
+    baseURL: "http://127.0.0.1:4173/ZenX-Obfuscator/",
     trace: "on-first-retry",
   },
   projects: [

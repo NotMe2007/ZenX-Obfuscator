@@ -494,7 +494,7 @@ export default function App() {
 
   return (
     <TooltipProvider>
-      <main className="flex h-screen min-h-0 flex-col overflow-hidden">
+      <main className="flex min-h-screen flex-col xl:h-screen xl:min-h-0 xl:overflow-hidden">
         <header className="border-b bg-card">
           <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-3 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex items-center gap-3">
@@ -635,12 +635,14 @@ export default function App() {
           </div>
         </section>
 
-        <section className="mx-auto grid min-h-0 w-full max-w-[1600px] flex-1 gap-3 overflow-hidden px-4 py-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_340px]">
+        <section className="mx-auto grid w-full max-w-[1600px] flex-1 gap-3 px-4 py-4 xl:min-h-0 xl:overflow-hidden xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_340px]">
           <CodeEditor
             label="Lua input"
             value={source}
             onChange={setSource}
-            className="max-h-[560px] xl:max-h-none"
+            className="h-[55vh] min-h-[260px] xl:h-auto xl:min-h-0"
+            copyable
+            copyLabel="Copy source"
             actionButton={{
               label: isRunningInput ? "Stop" : "Run",
               icon: isRunningInput ? <Square /> : <Play />,
@@ -652,7 +654,9 @@ export default function App() {
             label="Obfuscated output"
             value={output}
             readOnly
-            className="max-h-[560px] xl:max-h-none"
+            className="h-[55vh] min-h-[260px] xl:h-auto xl:min-h-0"
+            copyable="primary"
+            copyLabel="Copy result"
             actionButton={{
               label: isRunningOutput ? "Stop" : "Run",
               icon: isRunningOutput ? <Square /> : <Play />,
