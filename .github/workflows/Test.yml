@@ -1,18 +1,18 @@
 name: Test
-on:  
+on:
   push:
   pull_request:
     branches:
-      - master
+      - main
 
 jobs:
   test-linux:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repo
-        uses: actions/checkout@master
+        uses: actions/checkout@v4
       - name: Install Lua
-        uses: leafo/gh-actions-lua@master
+        uses: leafo/gh-actions-lua@v11
         with:
           luaVersion: 5.1
       - name: Run test case

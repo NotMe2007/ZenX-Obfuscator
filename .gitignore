@@ -9,9 +9,17 @@ luajit
 buildnotes.txt
 srlua.exe
 glue.exe
-build
+/build/
 
 # Ignore Local Test Files
-test.lua
-test.obfuscated.lua
-config.lua
+/test.lua
+/test.obfuscated.lua
+/config.lua
+
+# Lua / LuaJIT programs people copy into this folder to run it
+*.exe
+*.dll
+
+# Output files
+*.obfuscated.lua
+*.error.txt
