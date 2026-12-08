@@ -1,9 +1,12 @@
 name: Build
 
 # Builds the Windows zip (prometheus.exe + Obfuscate.bat, no Lua install needed).
-# Push a tag like v1.0.0 to publish it as a GitHub Release, or run it by hand from the Actions tab.
+# Every push to main builds it. To publish a new GitHub Release, change the version
+# in the VERSION file (like v1.0.1) and push: a release is made once per version.
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
   workflow_dispatch:
@@ -47,14 +50,21 @@ jobs:
           path: ZenX-Obfuscator-Windows.zip
 
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          if ("${{ github.ref_type }}" -eq "tag") { $version = "${{ github.ref_name }}" }
+          gh release view $version *> $null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Output "Release $version already exists, nothing to publish."
+            exit 0
+          }
           $notes = @"
           **Windows:** download ``ZenX-Obfuscator-Windows.zip``, extract it, and drag your ``.lua`` file onto ``Obfuscate.bat``. Nothing else to install.
 
           Based on Prometheus by Elias Oelschner, https://github.com/prometheus-lua/Prometheus
           "@
-          gh release create "${{ github.ref_name }}" ZenX-Obfuscator-Windows.zip --title "${{ github.ref_name }}" --notes $notes
+          gh release create $version ZenX-Obfuscator-Windows.zip --target "${{ github.sha }}" --title $version --notes $notes
