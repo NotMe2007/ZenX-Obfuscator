@@ -98,13 +98,19 @@ luajit ./cli.lua --preset Roblox --LuaU ./myscript.lua
 
 | Preset | What it does | When to use it |
 |---|---|---|
-| **Roblox** | Encrypts all strings and wraps the script. Fast, small. | **Start here** for Roblox scripts. |
+| **Roblox** | Adds fake code paths, encrypts all strings into a shuffled list, writes numbers as math and wraps the script. Fast, small. | **Start here** for Roblox scripts. |
 | **Minify** | Renames variables and removes spaces. No real protection. | You only want a smaller file. |
-| **Weak** | Scrambles the order your code runs in (control flow flattening) and hides strings. | Light protection. |
-| **Medium** | Turns your code into a custom VM with the tamper lock, plus string encryption, anti-tamper, anti-deobfuscator, flattened code and number tricks. | Good protection. |
-| **Strong** | Everything, with the whole VM flattened too. Biggest and slowest output. | When size and speed don't matter. |
+| **Weak** | Adds fake code paths, then scrambles the order your code runs in (control flow flattening), hides strings and writes numbers as math. | Light protection. |
+| **Medium** | Turns your code (with fake code paths mixed in) into a custom VM that's different every time, with the tamper lock, plus string encryption, anti-tamper, anti-deobfuscator, flattened code and number tricks. | Good protection. |
+| **Strong** | Everything, with more fake code, a more scrambled VM, and the whole VM flattened too. Biggest and slowest output. | When size and speed don't matter. |
 
 Every preset is tested on real Luau (the language Roblox uses) with Roblox-style scripts: UI code with events, classes with types, `task.spawn`, backtick strings, functions with close to 200 local variables, and more. The heavier presets are slower at runtime, so use them for code that doesn't run every frame.
+
+### What makes it hard to crack
+
+- **Fake code paths (all presets except Minify).** Every function gets extra branches that look like they depend on a changing number, but they never run (or always run) because of math rules. Someone reading the code, or a tool, has to work out which parts are real.
+- **A different VM every time (Medium, Strong).** Each instruction type gets several opcode numbers, each one reading its operands in a different order, plus handlers for numbers that are never used. Opcodes are also mixed with their position in the code, so the same instruction looks different every time it appears. Tools made for the original Prometheus VM don't fit this one.
+- **Tamper lock (Medium, Strong).** See below.
 
 ### Tamper lock (Medium, Strong)
 
@@ -150,7 +156,7 @@ Use `lua` (or `lua5.1`, `lua5.4`) instead of `luajit` if that's what you install
 
 **The obfuscated script errors in Roblox**: try the **Roblox** preset first. If only a heavier preset breaks, please open an issue (see below) with the error, that's a bug we want to fix.
 
-**A Medium/Strong script says `attempt to index nil with number` right at the start**: the protected code was changed after obfuscating (the tamper lock stopped it). Use the original output file again, and make sure nothing (like an editor or a paste site) changed it.
+**A Medium/Strong script errors right at the start** (like `attempt to index nil` or `attempt to compare nil with number`): the protected code was changed after obfuscating (the tamper lock stopped it). Use the original output file again, and make sure nothing (like an editor or a paste site) changed it.
 
 **My problem isn't here**: open an [issue](https://github.com/NotMe2007/ZenX-Obfuscator/issues) and include your script (or a small piece that shows the problem), the preset you used, and the full error text. Please report problems with this fork **here**, not to the original Prometheus project.
 
@@ -162,10 +168,15 @@ This fork is based on Prometheus as of [commit a98c501](https://github.com/prome
 
 - **Full Luau syntax.** Type annotations, generics, `type` / `export type` / `type function`, `::` casts, backtick strings (`` `hi {name}` ``), floor division `//` and `//=`, `const`, function attributes like `@native`, and generalized iteration (`for k, v in someTable do`). Types are dropped, everything else keeps working the same. Tests: `tests/luau/`.
 - **Tamper lock** in the VM (Medium, Strong, and the Vmify step): see [Tamper lock](#tamper-lock-medium-strong). Test: `tests/luau/tamper_check.lua`.
+- **New `JunkCode` step** (`src/prometheus/steps/JunkCode.lua`): fake branches behind conditions that never (or always) hold, in every preset except Minify. Settings `Density` and `MaxPerBlock`. Test: `tests/harness/junk-code.lua`.
+- **Scrambled VM:** the Vmify step has new settings `Aliases` (several opcode numbers per instruction type, each with its own operand order), `Decoys` (handlers that are never used) and `MaskOpcodes` (opcodes mixed with their position). Test: `tests/harness/vm-polymorph.lua`.
+- **Packed VM data:** the VM's data is stored as one string of base-45 digits (with a shuffled alphabet) instead of thousands of small tables, and small numbers use a smaller lock. A 15-line script on Medium went from about 285 KB to about 130 KB.
+- **NumbersToExpressions `SkipVmData`** (used by Medium and Strong): leaves the VM's data alone. Those numbers are already scrambled by the tamper lock.
+- **Fixes:** Strong (and any NumbersToExpressions with scientific numbers) failed to build on Lua 5.3+ because `math.log10` is gone there, which also affected the web page. NumbersToExpressions turned `-0` into `0`.
 - **Fix for Lua 5.3+ hosts:** NumbersToExpressions could write numbers too big for Luau when the obfuscator itself ran on Lua 5.4 (like the web page does), which broke some Medium/Strong output.
 - **Web page** (`web/`, from the Prometheus playground) set up for this fork: Luau and the Roblox preset by default, published with GitHub Pages.
 - **Drag-and-drop `Obfuscate.bat`** for Windows that finds Lua by itself and asks simple questions.
-- **New `Roblox` preset** (EncryptStrings + WrapInFunction, Luau): the light combo that runs reliably in Roblox executors.
+- **New `Roblox` preset** (JunkCode + EncryptStrings + ConstantArray + NumbersToExpressions + WrapInFunction, Luau): a light combo without a VM that runs reliably in Roblox executors.
 - **New `AntiDeobfuscator` step** (`src/prometheus/steps/AntiDeobfuscator.lua`), added to the Medium and Strong presets. It detects the fake environment used by common Roblox deobfuscator sandboxes and stops the script there.
 - New beginner README, and a release workflow that builds the Windows zip.
 

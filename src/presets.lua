@@ -6,8 +6,9 @@
 
 return {
 	-- Roblox: light, fast protection for Roblox (Luau) scripts.
-	-- Encrypts strings and wraps the script in a function. No VM, so big
-	-- scripts stay fast. Use Medium or Strong for heavier protection.
+	-- Junk code paths, encrypted strings in a shuffled array, numbers written
+	-- as math, all wrapped in a function. No VM, so big scripts stay fast.
+	-- Use Medium or Strong for heavier protection.
 	["Roblox"] = {
 		LuaVersion = "LuaU",
 		VarNamePrefix = "",
@@ -15,7 +16,19 @@ return {
 		PrettyPrint = false,
 		Seed = 0,
 		Steps = {
+			{ Name = "JunkCode", Settings = { Density = 0.25, MaxPerBlock = 2 } },
 			{ Name = "EncryptStrings", Settings = {} },
+			{
+				Name = "ConstantArray",
+				Settings = {
+					Threshold = 1,
+					StringsOnly = true,
+					Shuffle = true,
+					Rotate = true,
+					LocalWrapperThreshold = 0,
+				},
+			},
+			{ Name = "NumbersToExpressions", Settings = {} },
 			{ Name = "WrapInFunction", Settings = {} },
 		},
 	},
@@ -38,6 +51,7 @@ return {
 		PrettyPrint = false,
 		Seed = 0,
 		Steps = {
+			{ Name = "JunkCode", Settings = { Density = 0.2, MaxPerBlock = 2 } },
 			{ Name = "Cff", Settings = {} },
 			{
 				Name = "ConstantArray",
@@ -46,6 +60,7 @@ return {
 					StringsOnly = true
 				},
 			},
+			{ Name = "NumbersToExpressions", Settings = {} },
 			{ Name = "WrapInFunction", Settings = {} },
 		},
 	},
@@ -85,7 +100,8 @@ return {
 		Seed = 0,
 		Steps = {
 			{ Name = "AntiDeobfuscator", Settings = { CrashMode = "loop" } },
-			{ Name = "Vmify", Settings = {} },
+			{ Name = "JunkCode", Settings = { Density = 0.15, MaxPerBlock = 2 } },
+			{ Name = "Vmify", Settings = { Aliases = 2, Decoys = 8, MaskOpcodes = true } },
 			{ Name = "EncryptStrings", Settings = { HoistVmStrings = true } },
 			{
 				Name = "AntiTamper",
@@ -105,7 +121,7 @@ return {
 			},
 			{ Name = "WrapInFunction", Settings = {} },
 			{ Name = "Cff", Settings = { ExcludeVm = true } },
-			{ Name = "NumbersToExpressions", Settings = {} },
+			{ Name = "NumbersToExpressions", Settings = { SkipVmData = true } },
 		},
 	},
 
@@ -118,7 +134,8 @@ return {
 		Seed = 0,
 		Steps = {
 			{ Name = "AntiDeobfuscator", Settings = { CrashMode = "memory" } },
-			{ Name = "Vmify", Settings = {} },
+			{ Name = "JunkCode", Settings = { Density = 0.25, MaxPerBlock = 3 } },
+			{ Name = "Vmify", Settings = { Aliases = 3, Decoys = 12, MaskOpcodes = true } },
 			{ Name = "EncryptStrings", Settings = {} },
 			{
 				Name = "AntiTamper",
@@ -140,7 +157,8 @@ return {
 			{
 				Name = "NumbersToExpressions",
 				Settings = {
-					NumberRepresentationMutation = true
+					NumberRepresentationMutation = true,
+					SkipVmData = true,
 				},
 			},
 			{ Name = "WrapInFunction", Settings = {} },

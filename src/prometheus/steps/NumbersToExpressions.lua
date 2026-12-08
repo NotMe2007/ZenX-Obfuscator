@@ -17,10 +17,20 @@ local Source = require("prometheus.source")
 local AstKind = Ast.AstKind
 
 local NumbersToExpressions = Step:extend()
+
+local log10 = math.log10 or function(x) return math.log(x, 10) end
 NumbersToExpressions.Description = "This Step Converts number Literals to Expressions"
 NumbersToExpressions.Name = "Numbers To Expressions"
 
 NumbersToExpressions.SettingsDescriptor = {
+	-- Leave the numbers in the VM's data table alone (ZenX). They are already
+	-- scrambled by the tamper lock, and rewriting them as math about doubles
+	-- the file size for almost no extra protection.
+	SkipVmData = {
+		type = "boolean",
+		default = false,
+	},
+
 	Threshold = {
 		type = "number",
 		default = 1,
@@ -176,7 +186,9 @@ function NumbersToExpressions:CreateNumberExpression(val, depth)
 				return Ast.NumberExpression(val)
 			end
 
-			local exp = math.floor(math.log10(math.abs(val)))
+			-- math.log10 is gone in Lua 5.3+ (like the web page's Lua 5.4).
+			-- A slightly-off log is fine: the readback check below catches it.
+			local exp = math.floor(log10(math.abs(val)))
 			local mantissa = val / (10 ^ exp)
 			local scientific = string.format("%.15ge%d", mantissa, exp)
 			-- The mantissa division can round, only use it when it reads back exactly
@@ -206,8 +218,13 @@ function NumbersToExpressions:apply(ast)
 		logger:warn("Warning: Binary representation is only supported in Lua 5.2 and above!")
 	end
 
-	visitast(ast, nil, function(node, _)
-		if node.kind == AstKind.NumberExpression then
+	local skip = self.SkipVmData and ast.vmData
+	visitast(ast, skip and function(node)
+		if node == skip then return node, true end
+	end or nil, function(node, _)
+		-- Zero stays a literal: math that gives 0 always gives +0, which would
+		-- turn -0 into +0 (1/-0 is -inf, 1/0 is inf).
+		if node.kind == AstKind.NumberExpression and node.value ~= 0 then
 			if math.random() <= self.Threshold then
 				return Source.inherit(self:CreateNumberExpression(node.value, 0), node)
 			end

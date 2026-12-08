@@ -39,34 +39,36 @@ for _, preset in ipairs({"Vmify", "Medium", "Strong"}) do
 		print("FAIL tamper [" .. preset .. "]: untouched script printed: " .. expected)
 		failures = failures + 1
 	end
-	-- The VM data is the only "{{{" in the output: data table, first shard, first record
-	local found = code:find("{{{", 1, true)
-	local cases = {}
-	if found then
-		local recordStart = found + 2
-		local depth, i, quote = 0, recordStart, nil
-		while i <= #code do
-			local ch = code:sub(i, i)
-			if quote then
-				if ch == "\\" then i = i + 1 elseif ch == quote then quote = nil end
-			elseif ch == '"' or ch == "'" then
-				quote = ch
-			elseif ch == "{" then
-				depth = depth + 1
-			elseif ch == "}" then
-				depth = depth - 1
-				if depth == 0 then break end
+	-- The VM data is packed into one long quoted string (vm/data.lua): the
+	-- longest string literal in the output.
+	local best, bestStart, bestEnd = 0, nil, nil
+	local i = 1
+	while i <= #code do
+		local ch = code:sub(i, i)
+		if ch == '"' or ch == "'" then
+			local j = i + 1
+			while j <= #code and code:sub(j, j) ~= ch do
+				if code:sub(j, j) == "\\" then j = j + 1 end
+				j = j + 1
 			end
+			if j - i - 1 > best then best, bestStart, bestEnd = j - i - 1, i + 1, j - 1 end
+			i = j + 1
+		else
 			i = i + 1
 		end
-		local recordEnd = i
-		local after = code:sub(recordEnd + 1, recordEnd + 1)
-		local cutEnd = (after == "," or after == ";") and recordEnd + 1 or recordEnd
-		cases["cut a record"] = code:sub(1, recordStart - 1) .. code:sub(cutEnd + 1)
-		local fieldEnd = code:find("[,;]", recordStart)
-		if fieldEnd and fieldEnd < recordEnd then
-			cases["edit a number"] = code:sub(1, fieldEnd - 1) .. "+1" .. code:sub(fieldEnd)
-		end
+	end
+	local cases = {}
+	if bestStart and best > 200 then
+		local data = code:sub(bestStart, bestEnd)
+		-- Swap two different neighbouring digits in the middle
+		local middle = math.floor(#data / 2)
+		local k = middle
+		while k < #data and data:sub(k, k) == data:sub(k + 1, k + 1) do k = k + 1 end
+		local swapped = data:sub(1, k - 1) .. data:sub(k + 1, k + 1) .. data:sub(k, k) .. data:sub(k + 2)
+		cases["edit a number"] = code:sub(1, bestStart - 1) .. swapped .. code:sub(bestEnd + 1)
+		-- Cut a piece out
+		cases["cut a record"] = code:sub(1, bestStart - 1) .. data:sub(1, middle) .. data:sub(middle + 13)
+			.. code:sub(bestEnd + 1)
 	end
 	if not cases["cut a record"] or not cases["edit a number"] then
 		print("FAIL tamper [" .. preset .. "]: could not find the protected data")

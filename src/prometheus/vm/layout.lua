@@ -9,22 +9,51 @@ Layout.__index = Layout
 -- runtime unless the compiled script needs them, so Lua 5.1 output stays valid.
 local optional = {IDIV = true}
 
-function Layout.new(include)
+-- options (all optional, all off by default):
+--   aliases  most opcode numbers per instruction type (1 = one number each)
+--   decoys   handlers for opcode numbers that are never used
+--   mask     store opcodes mixed with their position, so equal instructions
+--            look different in the data and the numbers mean nothing on their own
+function Layout.new(include, options)
     include = include or {}
-    local entries, ids = {}, {}
+    options = options or {}
+    local maxAliases = math.max(1, math.floor(options.aliases or 1))
+    local decoys = math.max(0, math.floor(options.decoys or 0))
+    local polymorphic = maxAliases > 1 or decoys > 0
+    local entries = {}
     for name, id in pairs(opcodes) do
         if not optional[name] or include[name] then
             entries[#entries + 1] = {name = name, id = id}
         end
     end
     table.sort(entries, function(left, right) return left.id < right.id end)
-    for i = 1, #entries do ids[i] = i end
+    -- One handler slot per opcode number: real opcodes (maybe several numbers
+    -- each) and decoys that no instruction uses.
+    local slots = {}
+    for _, entry in ipairs(entries) do
+        local count = maxAliases > 1 and math.random(1, maxAliases) or 1
+        for alias = 1, count do
+            slots[#slots + 1] = {name = entry.name, semantic = entry.id, alias = alias}
+        end
+    end
+    for decoy = 1, decoys do slots[#slots + 1] = {decoy = decoy} end
+    local ids = {}
+    for i = 1, #slots do ids[i] = i end
     shuffle(ids)
-    local layout = setmetatable({opcodes = {}, ids = {},
+    local layout = setmetatable({opcodes = {}, ids = {}, aliases = {}, handlers = {},
         operands = shuffle({2, 3, 4, 5})}, Layout)
-    for i, entry in ipairs(entries) do
-        layout.opcodes[entry.name] = ids[i]
-        layout.ids[entry.id] = ids[i]
+    for i, slot in ipairs(slots) do
+        slot.id = ids[i]
+        layout.handlers[i] = slot
+        if slot.name then
+            local list = layout.aliases[slot.semantic] or {}
+            layout.aliases[slot.semantic] = list
+            list[#list + 1] = slot
+            if slot.alias == 1 then
+                layout.opcodes[slot.name] = slot.id
+                layout.ids[slot.semantic] = slot.id
+            end
+        end
     end
     layout.fields = {}
     local used = {}
@@ -36,16 +65,39 @@ function Layout.new(include)
     end
     -- Counted tuples also contain positive array indices, so keep metadata negative.
     layout.countKey = -math.random(1024, 16777215)
+    if polymorphic then
+        -- Every handler reads its operands in its own order, so two numbers
+        -- for the same instruction also differ in where the operands are.
+        for _, slot in ipairs(layout.handlers) do
+            slot.perm = shuffle({1, 2, 3, 4})
+        end
+    end
+    if options.mask then
+        local modulus = math.random(1048576, 16777216)
+        layout.mask = {mul = math.random(7, 65521), add = math.random(0, modulus - 1), mod = modulus}
+    end
     return layout
 end
 
-function Layout:encode(instruction)
-    local encoded = {self.ids[instruction[1]] or instruction[1]}
+-- pc is the instruction's position in its prototype (from 1). It is needed
+-- when the layout masks opcodes.
+function Layout:encode(instruction, pc)
+    local semantic = instruction[1]
+    local list = self.aliases[semantic]
+    local slot = list and (#list == 1 and list[1] or list[math.random(1, #list)])
+    local id = slot and slot.id or self.ids[semantic] or semantic
+    if self.mask then
+        id = (id + assert(pc, 'Masked VM layouts need the instruction position') * self.mask.mul
+            + self.mask.add) % self.mask.mod
+    end
+    local encoded = {id}
     local length = 1
+    local perm = slot and slot.perm
     for operand = 2, #instruction do
-        local slot = assert(self.operands[operand - 1], 'Missing VM operand slot')
-        encoded[slot] = instruction[operand]
-        length = math.max(length, slot)
+        local variable = perm and perm[operand - 1] or operand - 1
+        local where = assert(self.operands[variable], 'Missing VM operand slot')
+        encoded[where] = instruction[operand]
+        length = math.max(length, where)
     end
     return encoded, length
 end

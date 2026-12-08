@@ -33,33 +33,40 @@ for _, seed in ipairs({1, 4, 17, 99}) do
     signatures[encoded] = true
     math.randomseed(seed)
     local repeated = Data.encode(proto, Layout.new())
-    assert(encoded == repeated, 'same seed must reproduce the scattered data')
+    assert(encoded == repeated, 'same seed must reproduce the packed data')
     -- Numbers in the data are tamper locked: check the structure after unlocking
-    local locked = assert(loadstring('return ' .. encoded))()
-    local shards = Data.unlock(locked, seal)
-    assert(#shards >= 3 and #shards <= 5)
-    local destinations, seen = {}, {}
-    local minimum, maximum = math.huge, 0
-    for shardId, shard in ipairs(shards) do
-        minimum, maximum = math.min(minimum, #shard), math.max(maximum, #shard)
-        for _, record in ipairs(shard) do
-            local destination, key = record[1], record[2]
-            assert(destination >= 1 and destination <= count and type(key) == 'number')
-            seen[destination] = seen[destination] or {}
-            assert(not seen[destination][key], 'scattered assignments must be unique')
-            seen[destination][key] = true
-            destinations[destination] = destinations[destination] or {}
-            destinations[destination][shardId] = true
-        end
+    local packed = assert(loadstring('return ' .. encoded))()
+    assert(type(packed[1]) == 'string' and type(packed[2]) == 'table' and type(packed[3]) == 'table'
+        and type(packed[4]) == 'string' and #packed[4] == 90, 'packed data must be {data, strings, numbers, alphabet}')
+    assert(not packed[1]:find('["\'\\]'), 'packed data must not need escaping')
+    local records = Data.unlock(packed, seal)
+    local seen, ids = {}, {}
+    for _, record in ipairs(records) do
+        local destination, key = record[1], record[2]
+        assert(destination >= 1 and destination <= count and type(key) == 'number')
+        seen[destination] = seen[destination] or {}
+        assert(not seen[destination][key], 'table entries must be unique')
+        seen[destination][key] = true
+        if ids[#ids] ~= destination then ids[#ids + 1] = destination end
     end
-    assert(maximum - minimum <= 1 and minimum > 0, 'shards must be balanced and populated')
+    local sorted = true
+    for i = 2, #ids do if ids[i] < ids[i - 1] then sorted = false end end
+    assert(not sorted, 'tables must be stored in random order')
     local rebuild = assert(loadstring(Data.rebuild .. 'return rebuild'))()
     -- Any edit to the data must break reconstruction
-    local tampered = assert(loadstring('return ' .. encoded))()
-    tampered[1][1][3] = (type(tampered[1][1][3]) == 'number' and tampered[1][1][3] + 1) or 'x'
-    assert(not pcall(rebuild, tampered, count, rootId, seal), 'tampered data must not rebuild')
-    local root = rebuild(locked, count, rootId, seal)
-    assert(next(locked) == nil, 'reconstruction must release consumed shards')
+    for _, change in ipairs({
+        function(t) t[1] = t[1]:sub(1, 10) .. t[4]:sub(3, 3) .. t[1]:sub(12) end,
+        function(t) t[1] = t[1]:sub(1, 20) .. t[1]:sub(28) end,
+        function(t) if t[2][1] then t[2][1] = t[2][1] .. 'x' end end,
+    }) do
+        local tampered = assert(loadstring('return ' .. encoded))()
+        change(tampered)
+        if tampered[1] ~= packed[1] or tampered[2][1] ~= packed[2][1] then
+            assert(not pcall(rebuild, tampered, count, rootId, seal), 'tampered data must not rebuild')
+        end
+    end
+    local root = rebuild(packed, count, rootId, seal)
+    assert(next(packed) == nil, 'reconstruction must release the packed data')
     local function check(actual, original)
         local fieldCount = 0
         for key in pairs(actual) do
@@ -80,28 +87,10 @@ for _, seed in ipairs({1, 4, 17, 99}) do
         for i, child in ipairs(original.children) do check(children[i], child) end
     end
     check(root[1], proto)
-    -- Identify the reconstructed root code/constants arrays and check that their
-    -- entries, rather than only the prototype metadata, came from multiple shards.
-    local raw = Data.unlock(assert(loadstring('return ' .. encoded))(), seal)
-    local byId = {}
-    for i = 1, count do byId[i] = {} end
-    for _, shard in ipairs(raw) do
-        for _, record in ipairs(shard) do
-            byId[record[1]][record[2]] = record[4] and byId[record[3]] or record[3]
-        end
-    end
-    for _, field in ipairs({'code', 'constants'}) do
-        local array = byId[rootId][1][layout.fields[field]]
-        local id
-        for index, value in ipairs(byId) do if value == array then id = index end end
-        local spread = 0
-        for _ in pairs(destinations[id]) do spread = spread + 1 end
-        assert(spread > 1, field .. ' entries were not scattered across shards')
-    end
 end
 local distinct = 0
 for _ in pairs(signatures) do distinct = distinct + 1 end
-assert(distinct > 1, 'different seeds must change scattered data')
+assert(distinct > 1, 'different seeds must change the packed data')
 
 local blankAst = Emit.ast(Compiler:compile(Parser:new({LuaVersion = 'Lua51'}):parse('return 42')))
 local fixed = {code=true, constants=true, captures=true, params=true, vararg=true,
@@ -124,8 +113,8 @@ math.randomseed(87123)
 local emitted = Emit.source(proto)
 math.randomseed(87123)
 assert(emitted == Emit.source(proto), 'same seed must reproduce the VM source')
-local instrumented, replacements = emitted:gsub('local function rebuild%(shards, count, root, seal%)',
-    'local reconstructionCount = 0\nlocal function rebuild(shards, count, root, seal)\nreconstructionCount = reconstructionCount + 1')
+local instrumented, replacements = emitted:gsub('local function rebuild%(packed, count, root, seal%)',
+    'local reconstructionCount = 0\nlocal function rebuild(packed, count, root, seal)\nreconstructionCount = reconstructionCount + 1')
 assert(replacements == 1)
 instrumented = instrumented:gsub('return tables%[root%]',
     'assert(reconstructionCount == 1); return tables[root]')

@@ -7,13 +7,24 @@ local generalIteration = require('prometheus.generaliter')
 local Vmify = Step:extend()
 Vmify.Name = 'Vmify'
 Vmify.Description = 'Compiles functions into register instructions executed by a generated Lua VM.'
-Vmify.SettingsDescriptor = {}
+Vmify.SettingsDescriptor = {
+    -- Up to this many opcode numbers per instruction type, each with its own
+    -- operand order, picked at random per instruction. 1 turns it off.
+    Aliases = {type = "number", default = 3, min = 1, max = 4},
+    -- Extra handlers that look real but are never used.
+    Decoys = {type = "number", default = 12, min = 0, max = 64},
+    -- Mix each opcode with its position, so the same instruction is stored
+    -- as a different number every time it appears.
+    MaskOpcodes = {type = "boolean", default = true},
+}
 
 function Vmify:init() end
 
 function Vmify:apply(ast, pipeline)
     generalIteration(ast, pipeline)
-    return Emit.ast(Compiler:compile(ast))
+    return Emit.ast(Compiler:compile(ast), {
+        aliases = self.Aliases, decoys = self.Decoys, mask = self.MaskOpcodes,
+    })
 end
 
 return Vmify

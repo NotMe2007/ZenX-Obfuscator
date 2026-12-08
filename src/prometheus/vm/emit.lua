@@ -20,8 +20,8 @@ local function usedOptional(proto, found)
     return found
 end
 
-function Emit.source(proto, layout)
-    layout = layout or Layout.new(usedOptional(proto))
+function Emit.source(proto, layout, options)
+    layout = layout or Layout.new(usedOptional(proto), options)
     local data, tables, root, seal = Data.encode(proto, layout)
     local initializer = 'rebuild(' .. data .. ',' .. tables .. ',' .. root .. ',' .. seal .. ')'
     local source, count = Runtime.build(layout):gsub('__PROTOTYPES__', function() return initializer end)
@@ -29,8 +29,9 @@ function Emit.source(proto, layout)
     return Data.rebuild .. source
 end
 
-function Emit.ast(proto)
-    local source = Emit.source(proto)
+-- options: VM layout options (see vm/layout.lua), from the Vmify step settings.
+function Emit.ast(proto, options)
+    local source = Emit.source(proto, nil, options)
     -- The runtime is plain Lua 5.1 unless the script used LuaU floor division.
     local version = usedOptional(proto).IDIV and Enums.LuaVersion.LuaU or Enums.LuaVersion.Lua51
     local ast = Parser:new({LuaVersion = version}):parse(source, Source.internal('VM', source))
@@ -42,6 +43,9 @@ function Emit.ast(proto)
     ast.vmRuntime = invocation.base
     -- Only the large shard literal stays native. Cff protects the reconstruction call/helper.
     ast.vmData = invocation.args[1].args[1]
+    -- {data, strings, numbers, alphabet}: mark the packed data string so string
+    -- steps leave it alone (the string list is still encrypted).
+    ast.vmData.entries[1].value.zenxPacked = true
     return ast
 end
 

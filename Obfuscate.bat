@@ -56,9 +56,9 @@ if errorlevel 2 (set "LUAVER=--Lua51") else (set "LUAVER=--LuaU")
 
 echo.
 echo  Pick a protection level:
-echo    1 = Roblox  - encrypts strings, fast, works in executors. Best for Roblox.
+echo    1 = Roblox  - fake code + encrypted strings, fast, works in executors. Best for Roblox.
 echo    2 = Minify  - only shortens names and removes spaces, no real protection
-echo    3 = Weak    - scrambled code order + hidden strings
+echo    3 = Weak    - fake code + scrambled code order + hidden strings
 echo    4 = Medium  - custom VM + tamper lock, bigger file
 echo    5 = Strong  - strongest, biggest and slowest
 echo.

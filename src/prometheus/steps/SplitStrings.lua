@@ -262,7 +262,7 @@ function SplitStrings:apply(ast, pipeline)
 
 
 		-- Apply Only to String nodes
-		if(node.kind == Ast.AstKind.StringExpression) then
+		if(node.kind == Ast.AstKind.StringExpression and not node.zenxPacked) then
 			local original = node;
 			local str = node.value;
 			local chunks = {};

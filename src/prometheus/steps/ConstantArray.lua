@@ -628,6 +628,8 @@ function ConstantArray:apply(ast, pipeline)
 	-- Extract Constants
 	visitast(ast, nil, function(node, data)
 		-- Apply only to some nodes
+		-- The packed VM data string (vm/data.lua) stays where it is.
+		if node.zenxPacked then return end
 		if math.random() <= self.Threshold then
 			node.__apply_constant_array = true;
 			if node.kind == AstKind.StringExpression then

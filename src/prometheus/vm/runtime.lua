@@ -26,8 +26,8 @@ local function loop(P, U, Env, R, V)
     local I, opcode, a, b, c, d, x, y, z
     while true do
         I = code[pc]
+        opcode = __DECODE_OPCODE__
         pc = pc + 1
-        opcode = I[1]
         __FETCH_OPERANDS__
         __DISPATCH__
         I, opcode, a, b, c, d, x, y, z = nil, nil, nil, nil, nil, nil, nil, nil, nil
@@ -105,10 +105,17 @@ function Runtime.build(layout)
     local fetch = "a, b, c, d = I[" .. tostring(operands[1]) .. "], I["
         .. tostring(operands[2]) .. "], I[" .. tostring(operands[3]) .. "], I["
         .. tostring(operands[4]) .. "]"
+    local decode = "I[1]"
+    if layout.mask then
+        decode = "(I[1] - pc * " .. tostring(layout.mask.mul) .. " - " .. tostring(layout.mask.add)
+            .. ") % " .. tostring(layout.mask.mod)
+    end
     local source = template:gsub("__FETCH_OPERANDS__", function()
         return fetch
+    end):gsub("__DECODE_OPCODE__", function()
+        return decode
     end):gsub("__DISPATCH__", function()
-        return dispatch.build(layout.opcodes)
+        return dispatch.build(layout)
     end)
     source = source:gsub('__FIELD_(%w+)__', function(name)
         return tostring(assert(layout.fields[name], 'Missing VM prototype key'))
