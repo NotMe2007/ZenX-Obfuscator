@@ -5,6 +5,36 @@
 -- This Script Provides some configuration presets
 
 return {
+    -- Roblox: light protection that is known to run fine in Roblox executors.
+    -- Encrypts strings and wraps the script in a function. No VM, so it stays
+    -- fast and avoids the "too many locals" / crash problems of the heavier presets.
+    ["Roblox"] = {
+        -- Roblox scripts are Luau
+        LuaVersion = "LuaU";
+        -- No VarNamePrefix is applied
+        VarNamePrefix = "";
+        -- Name Generator for Variables
+        NameGenerator = "MangledShuffled";
+        -- No pretty printing
+        PrettyPrint = false;
+        -- Seed is generated based on current time
+        Seed = 0;
+        -- Obfuscation steps
+        Steps = {
+            {
+                Name = "EncryptStrings";
+                Settings = {
+
+                };
+            },
+            {
+                Name = "WrapInFunction";
+                Settings = {
+
+                }
+            },
+        }
+    };
     ["Minify"] = {
         -- The default LuaVersion is Lua51
         LuaVersion = "Lua51";
@@ -69,6 +99,13 @@ return {
         -- Obfuscation steps
         Steps = {
             {
+                Name = "AntiDeobfuscator";
+                Settings = {
+                    CrashMode = "loop";
+                    Obfuscate = true;
+                };
+            },
+            {
                 Name = "EncryptStrings";
                 Settings = {
 
@@ -123,6 +160,13 @@ return {
         Seed = 0;
         -- Obfuscation steps
         Steps = {
+            {
+                Name = "AntiDeobfuscator";
+                Settings = {
+                    CrashMode = "memory";
+                    Obfuscate = true;
+                };
+            },
             {
                 Name = "Vmify";
                 Settings = {

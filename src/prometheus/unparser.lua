@@ -434,7 +434,18 @@ local function randomFalseNode()
 	end
 end
 
+-- Fork fix: a call or ... that was written in parentheses (parser sets
+-- .truncate) is printed in parentheses again, so it still yields one value.
 function Unparser:unparseExpression(expression, tabbing)
+	local code = self:unparseExpressionInner(expression, tabbing);
+	if(expression.truncate and (expression.kind == AstKind.FunctionCallExpression
+		or expression.kind == AstKind.PassSelfFunctionCallExpression or expression.kind == AstKind.VarargExpression)) then
+		code = "(" .. code .. ")";
+	end
+	return code;
+end
+
+function Unparser:unparseExpressionInner(expression, tabbing)
 	local code = "";
 	
 	if(expression.kind == AstKind.BooleanExpression) then

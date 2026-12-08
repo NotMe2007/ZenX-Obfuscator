@@ -1153,7 +1153,7 @@ function Compiler:compileStatement(statement, funcDepth)
         local regs = {};
 
         for i, expr in ipairs(statement.args) do
-            if i == #statement.args and (expr.kind == AstKind.FunctionCallExpression or expr.kind == AstKind.PassSelfFunctionCallExpression or expr.kind == AstKind.VarargExpression) then
+            if i == #statement.args and not expr.truncate and (expr.kind == AstKind.FunctionCallExpression or expr.kind == AstKind.PassSelfFunctionCallExpression or expr.kind == AstKind.VarargExpression) then
                 local reg = self:compileExpression(expr, funcDepth, self.RETURN_ALL)[1];
                 table.insert(entries, Ast.TableEntry(Ast.FunctionCallExpression(
                     self:unpack(scope),
@@ -1231,7 +1231,7 @@ function Compiler:compileStatement(statement, funcDepth)
         local args = {};
 
         for i, expr in ipairs(statement.args) do
-            if i == #statement.args and (expr.kind == AstKind.FunctionCallExpression or expr.kind == AstKind.PassSelfFunctionCallExpression or expr.kind == AstKind.VarargExpression) then
+            if i == #statement.args and not expr.truncate and (expr.kind == AstKind.FunctionCallExpression or expr.kind == AstKind.PassSelfFunctionCallExpression or expr.kind == AstKind.VarargExpression) then
                 local reg = self:compileExpression(expr, funcDepth, self.RETURN_ALL)[1];
                 table.insert(args, Ast.FunctionCallExpression(
                     self:unpack(scope),
@@ -1262,7 +1262,7 @@ function Compiler:compileStatement(statement, funcDepth)
         local regs = { baseReg };
 
         for i, expr in ipairs(statement.args) do
-            if i == #statement.args and (expr.kind == AstKind.FunctionCallExpression or expr.kind == AstKind.PassSelfFunctionCallExpression or expr.kind == AstKind.VarargExpression) then
+            if i == #statement.args and not expr.truncate and (expr.kind == AstKind.FunctionCallExpression or expr.kind == AstKind.PassSelfFunctionCallExpression or expr.kind == AstKind.VarargExpression) then
                 local reg = self:compileExpression(expr, funcDepth, self.RETURN_ALL)[1];
                 table.insert(args, Ast.FunctionCallExpression(
                     self:unpack(scope),
@@ -1879,6 +1879,27 @@ end
 function Compiler:compileExpression(expression, funcDepth, numReturns)
     local scope = self.activeBlock.scope;
 
+    -- (f()) and (...) written in parentheses yield exactly one value (see parser.lua).
+    -- Compile the call for one value, then pad the rest with nil.
+    if expression.truncate and numReturns ~= 1 and (expression.kind == AstKind.FunctionCallExpression
+        or expression.kind == AstKind.PassSelfFunctionCallExpression or expression.kind == AstKind.VarargExpression) then
+        expression.truncate = nil;
+        local reg = self:compileExpression(expression, funcDepth, 1)[1];
+        expression.truncate = true;
+        if numReturns == self.RETURN_ALL then
+            local tblReg = self:allocRegister(false);
+            self:addStatement(self:setRegister(scope, tblReg, Ast.TableConstructorExpression{Ast.TableEntry(self:register(scope, reg))}), {tblReg}, {reg}, false);
+            self:freeRegister(reg, false);
+            return {tblReg};
+        end
+        local regs = {reg};
+        for i = 2, numReturns do
+            regs[i] = self:allocRegister();
+            self:addStatement(self:setRegister(scope, regs[i], Ast.NilExpression()), {regs[i]}, {}, false);
+        end
+        return regs;
+    end
+
     -- String Expression
     if(expression.kind == AstKind.StringExpression) then
         local regs = {};
@@ -1987,7 +2008,7 @@ function Compiler:compileExpression(expression, funcDepth, numReturns)
         local regs = {};
         local args = {};
         for i, expr in ipairs(expression.args) do
-            if i == #expression.args and (expr.kind == AstKind.FunctionCallExpression or expr.kind == AstKind.PassSelfFunctionCallExpression or expr.kind == AstKind.VarargExpression) then
+            if i == #expression.args and not expr.truncate and (expr.kind == AstKind.FunctionCallExpression or expr.kind == AstKind.PassSelfFunctionCallExpression or expr.kind == AstKind.VarargExpression) then
                 local reg = self:compileExpression(expr, funcDepth, self.RETURN_ALL)[1];
                 table.insert(args, Ast.FunctionCallExpression(
                     self:unpack(scope),
@@ -2043,7 +2064,7 @@ function Compiler:compileExpression(expression, funcDepth, numReturns)
         local regs = { baseReg };
 
         for i, expr in ipairs(expression.args) do
-            if i == #expression.args and (expr.kind == AstKind.FunctionCallExpression or expr.kind == AstKind.PassSelfFunctionCallExpression or expr.kind == AstKind.VarargExpression) then
+            if i == #expression.args and not expr.truncate and (expr.kind == AstKind.FunctionCallExpression or expr.kind == AstKind.PassSelfFunctionCallExpression or expr.kind == AstKind.VarargExpression) then
                 local reg = self:compileExpression(expr, funcDepth, self.RETURN_ALL)[1];
                 table.insert(args, Ast.FunctionCallExpression(
                     self:unpack(scope),
@@ -2304,7 +2325,7 @@ function Compiler:compileExpression(expression, funcDepth, numReturns)
                 for i, entry in ipairs(expression.entries) do
                     if(entry.kind == AstKind.TableEntry) then
                         local value = entry.value;
-                        if i == #expression.entries and (value.kind == AstKind.FunctionCallExpression or value.kind == AstKind.PassSelfFunctionCallExpression or value.kind == AstKind.VarargExpression) then
+                        if i == #expression.entries and not value.truncate and (value.kind == AstKind.FunctionCallExpression or value.kind == AstKind.PassSelfFunctionCallExpression or value.kind == AstKind.VarargExpression) then
                             local reg = self:compileExpression(entry.value, funcDepth, self.RETURN_ALL)[1];
                             table.insert(entries, Ast.TableEntry(Ast.FunctionCallExpression(
                                 self:unpack(scope),

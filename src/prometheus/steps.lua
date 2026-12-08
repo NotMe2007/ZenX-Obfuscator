@@ -5,6 +5,7 @@ return {
 	ConstantArray        = require("prometheus.steps.ConstantArray");
 	ProxifyLocals  			 = require("prometheus.steps.ProxifyLocals");
 	AntiTamper  				 = require("prometheus.steps.AntiTamper");
+	AntiDeobfuscator     = require("prometheus.steps.AntiDeobfuscator");
 	EncryptStrings 			 = require("prometheus.steps.EncryptStrings");
 	NumbersToExpressions = require("prometheus.steps.NumbersToExpressions");
 	AddVararg 					 = require("prometheus.steps.AddVararg");

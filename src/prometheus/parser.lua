@@ -887,6 +887,13 @@ function Parser:expressionLiteral(scope)
 	if(consume(self, TokenKind.Symbol, "(")) then
 		local expr = self:expression(scope);
 		expect(self, TokenKind.Symbol, ")");
+		-- Fork fix: (f()) and (...) keep exactly ONE value. Dropping the parens
+		-- turned tonumber((s:gsub(a, b))) into tonumber(s:gsub(a, b)), so gsub's
+		-- count became tonumber's base ("base out of range").
+		if(expr.kind == AstKind.FunctionCallExpression or expr.kind == AstKind.PassSelfFunctionCallExpression
+			or expr.kind == AstKind.VarargExpression) then
+			expr.truncate = true;
+		end
 		return expr;
 	end
 	
