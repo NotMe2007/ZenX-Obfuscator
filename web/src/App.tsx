@@ -1,4 +1,4 @@
-import { BookText, Check, Copy, Download, FileCode2, Loader2, Play, RotateCcw, Share2, Square, TriangleAlert } from "lucide-react"
+import { BookText, Check, Copy, Download, FileCode2, Link2, Loader2, Play, RotateCcw, Share2, Square, TriangleAlert } from "lucide-react"
 
 // Inline GitHub mark (Lucide removed the branded `Github` icon in v1).
 function GithubMark({ className }: { className?: string }) {
@@ -18,6 +18,7 @@ import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
 import { CodeEditor } from "@/components/CodeEditor"
+import { GistDialog } from "@/components/GistDialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -129,6 +130,7 @@ export default function App() {
   const [logs, setLogs] = useState<PrometheusLog[]>([])
   const [activeJob, setActiveJob] = useState<ActiveJob>("idle")
   const [copied, setCopied] = useState(false)
+  const [gistOpen, setGistOpen] = useState(false)
   const [lastObfuscation, setLastObfuscation] = useState<LastObfuscation | null>(null)
   const workerRef = useRef<Worker | null>(null)
   const requestIdRef = useRef(0)
@@ -657,6 +659,20 @@ export default function App() {
             className="h-[55vh] min-h-[260px] xl:h-auto xl:min-h-0"
             copyable="primary"
             copyLabel="Copy result"
+            headerActions={
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setGistOpen(true)}
+                disabled={!canExport || isObfuscating}
+                aria-label="Get loadstring"
+                title="Save the result as a gist on your GitHub and get a loadstring line"
+                className="h-7 px-2 text-xs"
+              >
+                <Link2 />
+                Loadstring
+              </Button>
+            }
             actionButton={{
               label: isRunningOutput ? "Stop" : "Run",
               icon: isRunningOutput ? <Square /> : <Play />,
@@ -684,6 +700,7 @@ export default function App() {
           </aside>
         </section>
       </main>
+      <GistDialog open={gistOpen} onOpenChange={setGistOpen} output={output} />
       <Toaster />
     </TooltipProvider>
   )

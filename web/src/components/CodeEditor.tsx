@@ -7,6 +7,7 @@ import type { ReactNode } from "react"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
+import { writeClipboard } from "@/lib/clipboard"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 
@@ -20,6 +21,8 @@ interface CodeEditorProps {
   copyable?: boolean | "primary"
   /** Accessible name of the Copy button, like "Copy source". */
   copyLabel?: string
+  /** Extra buttons shown between Copy and the action button. */
+  headerActions?: ReactNode
   actionButton?: {
     label: string
     icon?: ReactNode
@@ -28,31 +31,7 @@ interface CodeEditorProps {
   }
 }
 
-async function writeClipboard(text: string) {
-  try {
-    await navigator.clipboard.writeText(text)
-    return true
-  } catch {
-    // Older browsers, or no clipboard permission: copy through a hidden textarea.
-    const area = document.createElement("textarea")
-    area.value = text
-    area.setAttribute("readonly", "")
-    area.style.position = "fixed"
-    area.style.opacity = "0"
-    document.body.appendChild(area)
-    area.select()
-    let ok = false
-    try {
-      ok = document.execCommand("copy")
-    } catch {
-      ok = false
-    }
-    area.remove()
-    return ok
-  }
-}
-
-export function CodeEditor({ value, onChange, readOnly = false, label, className, copyable = false, copyLabel = "Copy", actionButton }: CodeEditorProps) {
+export function CodeEditor({ value, onChange, readOnly = false, label, className, copyable = false, copyLabel = "Copy", headerActions, actionButton }: CodeEditorProps) {
   const [copied, setCopied] = useState(false)
   const canCopy = value.trim().length > 0
 
@@ -139,9 +118,9 @@ export function CodeEditor({ value, onChange, readOnly = false, label, className
 
   return (
     <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border bg-card", className)} aria-label={label}>
-      <div className="flex items-center justify-between gap-2 border-b px-3 py-2 text-xs font-medium text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 text-xs font-medium text-muted-foreground">
         <span>{label}</span>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           {copyable ? (
             <Button
               size="sm"
@@ -156,6 +135,7 @@ export function CodeEditor({ value, onChange, readOnly = false, label, className
               {copied ? "Copied" : "Copy"}
             </Button>
           ) : null}
+          {headerActions}
           {actionButton ? (
             <Button
               size="sm"

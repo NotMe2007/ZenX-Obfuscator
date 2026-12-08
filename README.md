@@ -41,6 +41,15 @@ return(function(...)local o,P do local K=math.floor local a=math.random local Y=
 
 Everything runs on your own computer inside the browser. Your script is never uploaded anywhere, and the page is free (it's hosted by GitHub Pages).
 
+### Get a loadstring (optional)
+
+Want one line like `loadstring(game:HttpGet("..."))()` instead of a huge script? Press **Loadstring** next to Copy on the output side.
+
+1. The first time, press **Make a token on GitHub**. GitHub opens with only the **Gists** permission ticked. Press **Generate token** and copy it.
+2. Paste the token, press **Upload and get loadstring**, then **Copy loadstring**.
+
+The page saves the **obfuscated** script (never your source) as a secret gist on **your own** GitHub account. The token only goes from your browser to GitHub. There's no ZenX server. Tick **Remember on this device** if you don't want to paste it every time. Anyone who has the loadstring can run the script, so delete the gist on GitHub to turn it off.
+
 > The page is a quick way to test. For big scripts the Windows tool below is faster.
 
 ---

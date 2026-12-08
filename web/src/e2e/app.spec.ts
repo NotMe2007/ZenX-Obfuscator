@@ -128,3 +128,147 @@ test("copy buttons on both panels copy their text", async ({ page, context }) =>
   expect(copied.length).toBeGreaterThan(0)
   expect(copied.replace(/\s+/g, "")).toBe(shown.replace(/\s+/g, ""))
 })
+
+test("loadstring button saves a gist and shows the loadstring line", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"])
+  const rawUrl = "https://gist.githubusercontent.com/tester/abc123/raw/def456/my-hub.lua"
+  const requests: { auth: string | null; body: { public: boolean; files: Record<string, { content: string }> } }[] = []
+  await page.route("https://api.github.com/gists", async (route) => {
+    const request = route.request()
+    if (request.method() === "OPTIONS") {
+      await route.fulfill({
+        status: 204,
+        headers: {
+          "access-control-allow-origin": "*",
+          "access-control-allow-headers": "Authorization, Content-Type, Accept, X-GitHub-Api-Version",
+          "access-control-allow-methods": "POST",
+        },
+      })
+      return
+    }
+    requests.push({ auth: request.headers()["authorization"] ?? null, body: request.postDataJSON() })
+    await route.fulfill({
+      status: 201,
+      headers: { "access-control-allow-origin": "*" },
+      contentType: "application/json",
+      body: JSON.stringify({
+        id: "abc123",
+        html_url: "https://gist.github.com/tester/abc123",
+        files: { "my-hub.lua": { raw_url: rawUrl } },
+      }),
+    })
+  })
+
+  await page.goto("/")
+  const loadstringButton = page.getByRole("button", { name: "Get loadstring" })
+  await expect(loadstringButton).toBeDisabled()
+
+  const input = page.getByLabel("Lua input").locator(".cm-content")
+  await input.click()
+  await page.keyboard.press(process.platform === "darwin" ? "Meta+A" : "Control+A")
+  await page.keyboard.type('print("gist me")')
+  await page.getByRole("button", { name: "Obfuscate" }).click()
+  await expect(page.getByText("Obfuscation complete")).toBeVisible({ timeout: 30000 })
+  const output = await page.getByLabel("Obfuscated output").locator(".cm-content").innerText()
+
+  await loadstringButton.click()
+  const dialog = page.getByRole("dialog", { name: "Get a loadstring" })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole("link", { name: "Make a token on GitHub" })).toHaveAttribute("href", /gists=write/)
+
+  await dialog.getByRole("button", { name: "Upload and get loadstring" }).click()
+  await expect(dialog.getByRole("alert")).toContainText("Paste your GitHub token first.")
+  expect(requests).toHaveLength(0)
+
+  await dialog.getByLabel("GitHub token").fill("fake-test-token")
+  await dialog.getByLabel("File name").fill("my hub")
+  await dialog.getByRole("button", { name: "Upload and get loadstring" }).click()
+
+  const line = `loadstring(game:HttpGet("${rawUrl}"))()`
+  await expect(dialog.getByLabel("Your loadstring")).toHaveValue(line)
+  expect(requests).toHaveLength(1)
+  expect(requests[0].auth).toBe("Bearer fake-test-token")
+  expect(requests[0].body.public).toBe(false)
+  expect(Object.keys(requests[0].body.files)).toEqual(["my-hub.lua"])
+  expect(requests[0].body.files["my-hub.lua"].content.trim()).toBe(output.trim())
+  await expect(dialog.getByRole("link", { name: "Open gist" })).toHaveAttribute("href", "https://gist.github.com/tester/abc123")
+
+  await dialog.getByRole("button", { name: "Copy loadstring" }).click()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(line)
+
+  // Not remembered: nothing is written to the browser's storage.
+  expect(await page.evaluate(() => window.localStorage.getItem("zenx-obfuscator:gist-token"))).toBeNull()
+
+  // Reopening for the same output shows the same line instead of uploading again.
+  await dialog.getByRole("button", { name: "Done" }).click()
+  await loadstringButton.click()
+  await expect(page.getByRole("dialog").getByLabel("Your loadstring")).toHaveValue(line)
+  expect(requests).toHaveLength(1)
+})
+
+test("loadstring dialog remembers and forgets the token, and shows GitHub errors", async ({ page }) => {
+  let status = 401
+  await page.route("https://api.github.com/gists", async (route) => {
+    if (route.request().method() === "OPTIONS") {
+      await route.fulfill({
+        status: 204,
+        headers: {
+          "access-control-allow-origin": "*",
+          "access-control-allow-headers": "Authorization, Content-Type, Accept, X-GitHub-Api-Version",
+          "access-control-allow-methods": "POST",
+        },
+      })
+      return
+    }
+    if (status !== 201) {
+      await route.fulfill({
+        status,
+        headers: { "access-control-allow-origin": "*" },
+        contentType: "application/json",
+        body: JSON.stringify({ message: "Bad credentials" }),
+      })
+      return
+    }
+    await route.fulfill({
+      status: 201,
+      headers: { "access-control-allow-origin": "*" },
+      contentType: "application/json",
+      body: JSON.stringify({
+        id: "x1",
+        html_url: "https://gist.github.com/tester/x1",
+        files: { "script.lua": { raw_url: "https://gist.githubusercontent.com/tester/x1/raw/s1/script.lua" } },
+      }),
+    })
+  })
+
+  await page.goto("/")
+  await page.getByRole("button", { name: "Obfuscate" }).click()
+  await expect(page.getByText("Obfuscation complete")).toBeVisible({ timeout: 30000 })
+
+  await page.getByRole("button", { name: "Get loadstring" }).click()
+  const dialog = page.getByRole("dialog", { name: "Get a loadstring" })
+  await dialog.getByLabel("GitHub token").fill("fake-test-token")
+  await dialog.getByLabel("Remember on this device").click()
+  await dialog.getByRole("button", { name: "Upload and get loadstring" }).click()
+  await expect(dialog.getByRole("alert")).toContainText("wrong or has expired")
+  // A failed upload does not save the token.
+  expect(await page.evaluate(() => window.localStorage.getItem("zenx-obfuscator:gist-token"))).toBeNull()
+
+  status = 201
+  await dialog.getByRole("button", { name: "Upload and get loadstring" }).click()
+  await expect(dialog.getByLabel("Your loadstring")).toHaveValue(/gist\.githubusercontent\.com\/tester\/x1/)
+  expect(await page.evaluate(() => window.localStorage.getItem("zenx-obfuscator:gist-token"))).toBe("fake-test-token")
+
+  // After a reload the saved token is used without pasting it again.
+  await page.reload()
+  await page.getByRole("button", { name: "Obfuscate" }).click()
+  await expect(page.getByText("Obfuscation complete")).toBeVisible({ timeout: 30000 })
+  await page.getByRole("button", { name: "Get loadstring" }).click()
+  const again = page.getByRole("dialog", { name: "Get a loadstring" })
+  await expect(again.getByText("Your token is saved in this browser.")).toBeVisible()
+  await expect(again.getByLabel("GitHub token")).toHaveCount(0)
+
+  await again.getByRole("button", { name: "Forget token" }).click()
+  await expect(again.getByLabel("GitHub token")).toBeVisible()
+  expect(await page.evaluate(() => window.localStorage.getItem("zenx-obfuscator:gist-token"))).toBeNull()
+})
