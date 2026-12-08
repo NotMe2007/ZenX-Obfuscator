@@ -1,4 +1,4 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
+-- This Script is Part of the Prometheus Obfuscator by levno-710
 --
 -- tokenizer.lua
 -- Overview:
@@ -28,12 +28,13 @@ Tokenizer.ANNOTATION_START_CHARS = lookupify(chararray("!@"))
 Tokenizer.Conventions = Enums.Conventions;
 
 Tokenizer.TokenKind = {
-	Eof     = "Eof",
+	Eof = "Eof",
 	Keyword = "Keyword",
-	Symbol  = "Symbol",
-	Ident   = "Identifier",
-	Number  = "Number",
-	String  = "String",
+	Symbol = "Symbol",
+	Ident = "Identifier",
+	Number = "Number",
+	String = "String",
+	InterpString = "InterpString",
 }
 
 Tokenizer.EOF_TOKEN = {
@@ -45,17 +46,20 @@ Tokenizer.EOF_TOKEN = {
 }
 
 local function token(self, startPos, kind, value)
-	local line, linePos = self:getPosition(self.index);
+	local line, linePos = self:getPosition(startPos);
+	local endLine, endLinePos = self:getPosition(self.index);
 	local annotations = self.annotations
 	self.annotations = {};
 	return {
-		kind     = kind,
-		value    = value,
+		kind = kind,
+		value = value,
 		startPos = startPos,
-		endPos   = self.index,
-		source   = self.source:sub(startPos + 1, self.index),
-		line     = line,
-		linePos  = linePos,
+		endPos = self.index,
+		source = self.source:sub(startPos + 1, self.index),
+		line = line,
+		linePos = linePos,
+		endLine = endLine,
+		endLinePos = endLinePos,
 		annotations = annotations,
 	}
 end
@@ -70,86 +74,89 @@ local function generateWarning(token, message)
 end
 
 function Tokenizer:getPosition(i)
-	local column = self.columnMap[i]
-
-	if not column then --// `i` is bigger than self.length, this shouldnt happen, but it did. (Theres probably some error in the tokenizer, cant find it.)
-		column = self.columnMap[#self.columnMap] 
-	end
-
-	return column.id, column.charMap[i]
+	if not self.positionLines[i] then i = self.length end
+	return self.positionLines[i] or 1, self.positionColumns[i] or 1
 end
 
---// Prepare columnMap for getPosition
+--// Prepare byte-coordinate positions for every offset from 0 through length.
 function Tokenizer:prepareGetPosition()
-	local columnMap, column = {}, { charMap = {}, id = 1, length = 0 }
+	-- Dense numeric arrays avoid allocating a separate table for every byte.
+	local positionLines, positionColumns = {[0] = 1}, {[0] = 1}
+	local line, column = 1, 1
+	local previousNewline
 
-	for index = 1, self.length do
-		local character = string.sub(self.source, index, index) -- NOTE_1: this could use table.clone to reduce amount of NEWTABLE (if that causes any performance issues)
-
-		local columnLength = column.length + 1
-		column.length = columnLength
-		column.charMap[index] = columnLength
-
-		if character == "\n" then
-			column = { charMap = {}, id = column.id + 1, length = 0 } -- NOTE_1
+	for offset = 1, self.length do
+		local character = self.source:sub(offset, offset)
+		if character == "\r" or character == "\n" then
+			local paired = util.isNewlinePair(previousNewline, character)
+			if not paired then line = line + 1 end
+			column = 1
+			-- Consume CRLF/LFCR as a pair; its second byte cannot also
+			-- start a pair with the following newline.
+			previousNewline = not paired and character or nil
+		else
+			column = column + 1
+			previousNewline = nil
 		end
-
-		columnMap[index] = column
+		positionLines[offset], positionColumns[offset] = line, column
 	end
 
-	self.columnMap = columnMap
+	self.positionLines, self.positionColumns = positionLines, positionColumns
 end
 
 -- Constructor for Tokenizer
-function Tokenizer:new(settings) 
+function Tokenizer:new(settings)
 	local luaVersion = (settings and (settings.luaVersion or settings.LuaVersion)) or LuaVersion.LuaU;
 	local conventions = Tokenizer.Conventions[luaVersion];
-	
+
 	if(conventions == nil) then
-		logger:error("The Lua Version \"" .. luaVersion .. "\" is not recognised by the Tokenizer! Please use one of the following: \"" .. table.concat(keys(Tokenizer.Conventions), "\",\"") .. "\"");
+		logger:error("The Lua Version \"" .. luaVersion .. "\" is not recognized by the Tokenizer! Please use one of the following: \"" .. table.concat(keys(Tokenizer.Conventions), "\",\"") .. "\"");
 	end
-	
+
 	local tokenizer = {
-		index  = 0,           -- Index where the current char is read
+		index = 0, -- Index where the current char is read
 		length = 0,
 		source = "", -- Source to Tokenize
 		luaVersion = luaVersion, -- LuaVersion to be used while Tokenizing
+		allowInternalIdentifiers = settings and settings.AllowInternalIdentifiers == true,
 		conventions = conventions;
-		
-		NumberChars       = conventions.NumberChars,
+
+		NumberChars = conventions.NumberChars,
 		NumberCharsLookup = lookupify(conventions.NumberChars),
-		Keywords          = conventions.Keywords,
-		KeywordsLookup    = lookupify(conventions.Keywords),
+		Keywords = conventions.Keywords,
+		KeywordsLookup = lookupify(conventions.Keywords),
 		BinaryNumberChars = conventions.BinaryNumberChars,
 		BinaryNumberCharsLookup = lookupify(conventions.BinaryNumberChars);
-		BinaryNums        = conventions.BinaryNums,
-		HexadecimalNums   = conventions.HexadecimalNums,
-		HexNumberChars    = conventions.HexNumberChars,
+		BinaryNums = conventions.BinaryNums,
+		HexadecimalNums = conventions.HexadecimalNums,
+		HexNumberChars = conventions.HexNumberChars,
 		HexNumberCharsLookup = lookupify(conventions.HexNumberChars),
-		DecimalExponent   = conventions.DecimalExponent,
+		DecimalExponent = conventions.DecimalExponent,
 		DecimalSeperators = conventions.DecimalSeperators,
-		IdentChars        = conventions.IdentChars,
-		IdentCharsLookup  = lookupify(conventions.IdentChars),
-		
-		EscapeSequences   = conventions.EscapeSequences,
-		NumericalEscapes  = conventions.NumericalEscapes,
+		IdentChars = conventions.IdentChars,
+		IdentCharsLookup = lookupify(conventions.IdentChars),
+
+		EscapeSequences = conventions.EscapeSequences,
+		NumericalEscapes = conventions.NumericalEscapes,
 		EscapeZIgnoreNextWhitespace = conventions.EscapeZIgnoreNextWhitespace,
-		HexEscapes        = conventions.HexEscapes,
-		UnicodeEscapes    = conventions.UnicodeEscapes,
-		
-		SymbolChars       = conventions.SymbolChars,
+		HexEscapes = conventions.HexEscapes,
+		UnicodeEscapes = conventions.UnicodeEscapes,
+
+		SymbolChars = conventions.SymbolChars,
 		SymbolCharsLookup = lookupify(conventions.SymbolChars),
-		MaxSymbolLength   = conventions.MaxSymbolLength,
-		Symbols           = conventions.Symbols,
-		SymbolsLookup     = lookupify(conventions.Symbols),
-		
+		MaxSymbolLength = conventions.MaxSymbolLength,
+		Symbols = conventions.Symbols,
+		SymbolsLookup = lookupify(conventions.Symbols),
+
 		StringStartLookup = lookupify({"\"", "\'"}),
 		annotations = {},
+		positionLines = {[0] = 1},
+		positionColumns = {[0] = 1},
 	};
-	
+
 	setmetatable(tokenizer, self);
 	self.__index = self;
-	
+
 	return tokenizer;
 end
 
@@ -159,7 +166,8 @@ function Tokenizer:reset()
 	self.length = 0;
 	self.source = "";
 	self.annotations = {};
-	self.columnMap = {};
+	self.positionLines = {[0] = 1};
+	self.positionColumns = {[0] = 1};
 end
 
 -- Append String to this Tokenizer
@@ -194,7 +202,7 @@ local function expect(self, charOrLookup)
 	if(type(charOrLookup) == "string") then
 		charOrLookup = {[charOrLookup] = true};
 	end
-	
+
 	local char = peek(self);
 	if charOrLookup[char] ~= true then
 		local etb = unlookupify(charOrLookup);
@@ -204,7 +212,7 @@ local function expect(self, charOrLookup)
 		local errorMessage = "Unexpected char \"" .. escape(char) .. "\"! Expected one of \"" .. table.concat(etb, "\",\"") .. "\"";
 		logger:error(generateError(self, errorMessage));
 	end
-	
+
 	self.index = self.index + 1;
 	return char;
 end
@@ -299,8 +307,8 @@ end
 -- Lex the next token as a Number
 function Tokenizer:number()
 	local startPos = self.index;
-	local source   = expect(self, setmetatable({["."] = true}, {__index = self.NumberCharsLookup}));
-	
+	local source = expect(self, setmetatable({["."] = true}, {__index = self.NumberCharsLookup}));
+
 	if source == "0" then
 		if self.BinaryNums and is(self, lookupify(self.BinaryNums)) then
 			self.index = self.index + 1;
@@ -308,7 +316,7 @@ function Tokenizer:number()
 			local value = tonumber(source, 2);
 			return token(self, startPos, Tokenizer.TokenKind.Number, value);
 		end
-		
+
 		if self.HexadecimalNums and is(self, lookupify(self.HexadecimalNums)) then
 			self.index = self.index + 1;
 			source = int(self, self.HexNumberCharsLookup, lookupify(self.DecimalSeperators or {}));
@@ -316,7 +324,7 @@ function Tokenizer:number()
 			return token(self, startPos, Tokenizer.TokenKind.Number, value);
 		end
 	end
-	
+
 	if source == "." then
 		source = source .. int(self, self.NumberCharsLookup, lookupify(self.DecimalSeperators or {}));
 	else
@@ -325,7 +333,7 @@ function Tokenizer:number()
 			source = source .. get(self) .. int(self, self.NumberCharsLookup, lookupify(self.DecimalSeperators or {}));
 		end
 	end
-	
+
 	if(self.DecimalExponent and is(self, lookupify(self.DecimalExponent))) then
 		source = source .. get(self);
 		if(is(self, lookupify({"+","-"}))) then
@@ -337,7 +345,7 @@ function Tokenizer:number()
 		end
 		source = source .. v;
 	end
-	
+
 	local value = tonumber(source);
 	return token(self, startPos, Tokenizer.TokenKind.Number, value);
 end
@@ -355,14 +363,57 @@ function Tokenizer:ident()
 	if(self.KeywordsLookup[source]) then
 		return token(self, startPos, Tokenizer.TokenKind.Keyword, source);
 	end
-	
+
 	local tk = token(self, startPos, Tokenizer.TokenKind.Ident, source);
-	
-	if(string.sub(source, 1, string.len(config.IdentPrefix)) == config.IdentPrefix) then
+
+	if(not self.allowInternalIdentifiers
+		and string.sub(source, 1, string.len(config.IdentPrefix)) == config.IdentPrefix) then
 		logger:warn(generateWarning(tk, string.format("identifiers should not start with \"%s\" as this may break the program", config.IdentPrefix)));
 	end
-	
+
 	return tk;
+end
+
+-- Read the escape sequence after a backslash (already consumed) and return its value
+local function readEscape(self, extraEscapes)
+	local char = get(self);
+
+	local escape = self.EscapeSequences[char] or (extraEscapes and extraEscapes[char]);
+	if(type(escape) == "string") then
+		return escape;
+
+	elseif(self.NumericalEscapes and self.NumberCharsLookup[char]) then
+		local numstr = char;
+
+		if(is(self, self.NumberCharsLookup)) then
+			numstr = numstr .. get(self);
+		end
+
+		if(is(self, self.NumberCharsLookup)) then
+			numstr = numstr .. get(self);
+		end
+
+		return string.char(tonumber(numstr));
+
+	elseif(self.UnicodeEscapes and char == "u") then
+		expect(self, "{");
+		local num = "";
+		while (is(self, self.HexNumberCharsLookup)) do
+			num = num .. get(self);
+		end
+		expect(self, "}");
+		return util.utf8char(tonumber(num, 16));
+	elseif(self.HexEscapes and char == "x") then
+		local hex = expect(self, self.HexNumberCharsLookup) .. expect(self, self.HexNumberCharsLookup);
+		return string.char(tonumber(hex, 16));
+	elseif(self.EscapeZIgnoreNextWhitespace and char == "z") then
+		while(is(self, Tokenizer.WHITESPACE_CHARS)) do
+			self.index = self.index + 1;
+		end
+		return "";
+	end
+
+	return char;
 end
 
 function Tokenizer:singleLineString()
@@ -372,62 +423,106 @@ function Tokenizer:singleLineString()
 
 	while (not is(self, startChar)) do
 		local char = get(self);
-		
+
 		-- Single Line String may not contain Linebreaks except when they are escaped by \
 		if(char == '\n') then
 			self.index = self.index - 1;
 			logger:error(generateError(self, "Unterminated String"));
 		end
-		
-		
+
 		if(char == "\\") then
-			char = get(self);
-			
-			local escape = self.EscapeSequences[char];
-			if(type(escape) == "string") then
-				char = escape;
-				
-			elseif(self.NumericalEscapes and self.NumberCharsLookup[char]) then
-				local numstr = char;
-				
-				if(is(self, self.NumberCharsLookup)) then
-					char = get(self);
-					numstr = numstr .. char;
-				end
-		
-				if(is(self, self.NumberCharsLookup)) then
-					char = get(self);
-					numstr = numstr .. char;
-				end
-				
-				char = string.char(tonumber(numstr));
-				
-			elseif(self.UnicodeEscapes and char == "u") then
-				expect(self, "{");
-				local num = "";
-				while (is(self, self.HexNumberCharsLookup)) do
-					num = num .. get(self);
-				end
-				expect(self, "}");
-				char = util.utf8char(tonumber(num, 16));
-			elseif(self.HexEscapes and char == "x") then
-				local hex = expect(self, self.HexNumberCharsLookup) .. expect(self, self.HexNumberCharsLookup);
-				char = string.char(tonumber(hex, 16));
-			elseif(self.EscapeZIgnoreNextWhitespace and char == "z") then
-				char = "";
-				while(is(self, Tokenizer.WHITESPACE_CHARS)) do
-					self.index = self.index + 1;
-				end
-			end
+			char = readEscape(self);
 		end
-		
+
 		--// since table.insert is slower in lua51
 		buffer[#buffer + 1] = char
 	end
-	
+
 	expect(self, startChar);
-	
+
 	return token(self, startPos, Tokenizer.TokenKind.String, table.concat(buffer))
+end
+
+local INTERP_ESCAPES = {["`"] = "`", ["{"] = "{"};
+
+-- LuaU interpolated string: `text {expr} text`
+-- The token value is {strings = {...}, expressions = {{token, ...}, ...}} where
+-- #strings == #expressions + 1. Every expression is a list of tokens ending with Eof.
+function Tokenizer:interpolatedString()
+	local startPos = self.index;
+	expect(self, "`");
+	local strings, expressions = {}, {};
+	local buffer = {};
+
+	while true do
+		local char = get(self);
+		if(char == "`") then
+			break;
+		elseif(char == "\n") then
+			self.index = self.index - 1;
+			logger:error(generateError(self, "Unterminated interpolated string"));
+		elseif(char == "\\") then
+			buffer[#buffer + 1] = readEscape(self, INTERP_ESCAPES);
+		elseif(char == "{") then
+			strings[#strings + 1] = table.concat(buffer);
+			buffer = {};
+			local tokens, depth = {}, 0;
+			while true do
+				local tk = self:next();
+				if(tk.kind == Tokenizer.TokenKind.Eof) then
+					logger:error(generateError(self, "Unterminated interpolated string expression"));
+				end
+				if(tk.kind == Tokenizer.TokenKind.Symbol) then
+					if(tk.value == "{") then
+						depth = depth + 1;
+					elseif(tk.value == "}") then
+						if(depth == 0) then break end
+						depth = depth - 1;
+					end
+				end
+				tokens[#tokens + 1] = tk;
+			end
+			if(#tokens == 0) then
+				logger:error(generateError(self, "Empty expression in interpolated string"));
+			end
+			local eof = token(self, self.index, Tokenizer.TokenKind.Eof);
+			eof.value, eof.source = "<EOF>", "}";
+			tokens[#tokens + 1] = eof;
+			expressions[#expressions + 1] = tokens;
+		else
+			buffer[#buffer + 1] = char;
+		end
+	end
+	strings[#strings + 1] = table.concat(buffer);
+
+	return token(self, startPos, Tokenizer.TokenKind.InterpString, {strings = strings, expressions = expressions});
+end
+
+-- LuaU function attributes like @native, @checked or @[deprecated{...}] are skipped.
+-- They only change type checking and native code generation, never behaviour.
+function Tokenizer:skipAttribute()
+	expect(self, "@");
+	if(is(self, "[")) then
+		local depth = 0;
+		repeat
+			local char = get(self);
+			if(char == "[") then
+				depth = depth + 1;
+			elseif(char == "]") then
+				depth = depth - 1;
+			elseif(char == "\"" or char == "'") then
+				self.index = self.index - 1;
+				self:singleLineString();
+			end
+		until depth == 0;
+		return;
+	end
+	if(not is(self, self.IdentCharsLookup)) then
+		logger:error(generateError(self, "Expected an attribute name after \"@\""));
+	end
+	while(is(self, self.IdentCharsLookup)) do
+		self.index = self.index + 1;
+	end
 end
 
 function Tokenizer:multiLineString()
@@ -442,16 +537,28 @@ function Tokenizer:multiLineString()
 		if(is(self, "[")) then
 			-- Multiline String
 			-- Parse String to Closing bracket but also consider that the count of equal signs must be the same
-			
-			-- Skip Leading newline if existing
-			self.index = self.index + 1;
-			if(is(self, "\n")) then
-				self.index = self.index + 1;
+
+			-- Lua normalizes CR, LF, CRLF, and LFCR line breaks to LF in long strings.
+			local function normalizedNewline(char)
+				local nextChar = peek(self)
+				if (char == "\r" and nextChar == "\n") or (char == "\n" and nextChar == "\r") then
+					self.index = self.index + 1
+				end
+				return "\n"
 			end
-			
+
+			-- Skip one leading newline sequence, if present.
+			self.index = self.index + 1;
+			if(is(self, "\n") or is(self, "\r")) then
+				normalizedNewline(get(self))
+			end
+
 			local value = "";
 			while true do
 				local char = get(self);
+				if char == "\n" or char == "\r" then
+					char = normalizedNewline(char)
+				end
 				if(char == ']') then
 					local eqCount2 = 0;
 					while(is(self, "=")) do
@@ -475,7 +582,8 @@ end
 
 function Tokenizer:symbol()
 	local startPos = self.index;
-	for len = self.MaxSymbolLength, 1, -1 do
+	local maxLength = math.min(self.MaxSymbolLength, self.length - self.index)
+	for len = maxLength, 1, -1 do
 		local str = self.source:sub(self.index + 1, self.index + len);
 		if self.SymbolsLookup[str] then
 			self.index = self.index + len;
@@ -490,27 +598,40 @@ end
 function Tokenizer:next()
 	-- Skip All Whitespace before the token
 	self:skipWhitespaceAndComments();
-	
+
 	local startPos = self.index;
 	if startPos >= self.length then
 		return token(self, startPos, Tokenizer.TokenKind.Eof);
 	end
-	
+
 	-- Numbers
 	if(is(self, self.NumberCharsLookup)) then
 		return self:number();
 	end
-	
+
 	-- Identifiers and Keywords
 	if(is(self, self.IdentCharsLookup)) then
 		return self:ident();
 	end
-	
+
 	-- Singleline String Literals
 	if(is(self, self.StringStartLookup)) then
 		return self:singleLineString();
 	end
-	
+
+	if(self.luaVersion == LuaVersion.LuaU) then
+		-- Interpolated String Literals
+		if(is(self, "`")) then
+			return self:interpolatedString();
+		end
+
+		-- Attributes (@native, @checked, ...) are dropped
+		if(is(self, "@")) then
+			self:skipAttribute();
+			return self:next();
+		end
+	end
+
 	-- Multiline String Literals
 	if(is(self, "[", 0)) then
 		-- The isString variable is due to the fact that "[" could also be a symbol for indexing
@@ -524,12 +645,12 @@ function Tokenizer:next()
 	if(is(self, ".") and is(self, self.NumberCharsLookup, 1)) then
 		return self:number();
 	end
-	
+
 	-- Symbols
 	if(is(self, self.SymbolCharsLookup)) then
 		return self:symbol();
 	end
-	
+
 
 	logger:error(generateError(self, "Unexpected char \"" .. escape(peek(self)) .. "\"!"));
 end

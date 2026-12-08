@@ -1,6 +1,8 @@
 # ZenX Obfuscator
 
-A free Lua and Roblox (Luau) obfuscator that's easy to use. Drag your script onto a file, pick a protection level, and you get a protected copy.
+A free Lua and Roblox (Luau) obfuscator that's easy to use. Paste your script into the web page, or drag it onto a file on Windows, pick a protection level, and you get a protected copy.
+
+It reads modern Luau as it is: types, backtick strings, `//`, `const`, `continue`, `+=` and the rest. You don't have to strip anything out first.
 
 > **Based on Prometheus by Elias Oelschner, https://github.com/prometheus-lua/Prometheus**
 >
@@ -26,6 +28,20 @@ After (the start of it):
 ```lua
 return(function(...)local o,P do local K=math.floor local a=math.random local Y=table.remove ...
 ```
+
+---
+
+## Try it in your browser (nothing to install)
+
+**https://notme2007.github.io/ZenX-Obfuscator/**
+
+1. Paste your script on the left.
+2. Keep the preset on **Roblox** (or pick another) and press **Obfuscate**.
+3. Press the **copy** button and paste the result wherever you need it.
+
+Everything runs on your own computer inside the browser. Your script is never uploaded anywhere, and the page is free (it's hosted by GitHub Pages).
+
+> The page is a quick way to test. For big scripts the Windows tool below is faster.
 
 ---
 
@@ -82,13 +98,17 @@ luajit ./cli.lua --preset Roblox --LuaU ./myscript.lua
 
 | Preset | What it does | When to use it |
 |---|---|---|
-| **Roblox** | Encrypts all strings and wraps the script. Fast, small. | **Roblox scripts.** Works in executors. Start here. |
+| **Roblox** | Encrypts all strings and wraps the script. Fast, small. | **Start here** for Roblox scripts. |
 | **Minify** | Renames variables and removes spaces. No real protection. | You only want a smaller file. |
-| **Weak** | Turns your code into a custom VM + hides strings. | Normal Lua, light protection. |
-| **Medium** | Weak + string encryption, anti-tamper, anti-deobfuscator, number tricks. | Normal Lua, good protection. |
-| **Strong** | Everything, twice. Biggest and slowest output. | When size and speed don't matter. |
+| **Weak** | Scrambles the order your code runs in (control flow flattening) and hides strings. | Light protection. |
+| **Medium** | Turns your code into a custom VM with the tamper lock, plus string encryption, anti-tamper, anti-deobfuscator, flattened code and number tricks. | Good protection. |
+| **Strong** | Everything, with the whole VM flattened too. Biggest and slowest output. | When size and speed don't matter. |
 
-**Tip for Roblox:** if a script errors in game after Weak, Medium or Strong, use **Roblox**. The heavier presets use a VM that can hit Roblox limits (like "too many local variables") or crash in some executors.
+Every preset is tested on real Luau (the language Roblox uses) with Roblox-style scripts: UI code with events, classes with types, `task.spawn`, backtick strings, functions with close to 200 local variables, and more. The heavier presets are slower at runtime, so use them for code that doesn't run every frame.
+
+### Tamper lock (Medium, Strong)
+
+The protected code checks itself when it starts. If someone edits it, or cuts out a piece (like a key check), the script refuses to run instead of running without that piece. The check is not a single `if` that can be deleted: the whole program only decodes correctly when nothing was changed.
 
 ---
 
@@ -112,10 +132,10 @@ Use `lua` (or `lua5.1`, `lua5.4`) instead of `luajit` if that's what you install
 | Option | What it does |
 |---|---|
 | `--preset <name>` | `Roblox`, `Minify`, `Weak`, `Medium` or `Strong`. Without it, `Minify` is used. |
-| `--LuaU` | Your script is Roblox Luau (allows `continue`, `+=`, and so on). |
+| `--LuaU` | Your script is Roblox Luau (types, backtick strings, `continue`, `+=`, `//` and so on). |
 | `--Lua51` | Your script is normal Lua 5.1. |
 | `--out <file>` | Where to save the result. Default: `<name>.obfuscated.lua` next to the original. |
-| `--config <file>` | Use your own settings file instead of a preset. See the [docs](https://levno-710.gitbook.io/prometheus/getting-started/writing-a-custom-config-file). |
+| `--config <file>` | Use your own settings file instead of a preset. See [writing a custom config](doc/guides/writing-a-custom-config.md). |
 | `--pretty` | Keep line breaks and indentation in the output (easier to debug). |
 | `--nocolors` | Turn off colors in the console (for old consoles that show weird `[0m` codes). |
 | `--saveerrors` | If it fails, save the error to `<name>.error.txt`. |
@@ -126,13 +146,11 @@ Use `lua` (or `lua5.1`, `lua5.4`) instead of `luajit` if that's what you install
 
 **"lua is not recognized" / "No Lua found"**: Lua isn't installed, or Command Prompt was opened before you installed it. Do Step 2 again, then close and reopen the window. Or use the [release zip](https://github.com/NotMe2007/ZenX-Obfuscator/releases/latest), which needs nothing installed.
 
-**`Parsing Error at Position X:Y`**: the obfuscator couldn't read your script at line X, column Y. Check that the script runs without errors first. Known things it can't read yet:
-- Luau type annotations, like `local x: number = 5` or `function f(a: string)`. Remove the types first.
-- Luau string interpolation with backticks, like `` `hi {name}` ``. Use `"hi " .. name` instead.
+**`Parsing Error at Position X:Y`**: the obfuscator couldn't read your script at line X, column Y. Check that the script runs without errors first. If it's a Roblox script, make sure you answered **Y** to "Is this a Roblox script?" (or used `--LuaU`), because normal Lua can't read Luau syntax like types.
 
-**The obfuscated script errors in Roblox**: use the **Roblox** preset (see the tip above).
+**The obfuscated script errors in Roblox**: try the **Roblox** preset first. If only a heavier preset breaks, please open an issue (see below) with the error, that's a bug we want to fix.
 
-**Strong output errors in plain Lua 5.1 (`bad argument #1 ... number expected, got function`)**: this is a bug from the original Prometheus version this fork is based on. Run it with LuaJIT, or use Medium.
+**A Medium/Strong script says `attempt to index nil with number` right at the start**: the protected code was changed after obfuscating (the tamper lock stopped it). Use the original output file again, and make sure nothing (like an editor or a paste site) changed it.
 
 **My problem isn't here**: open an [issue](https://github.com/NotMe2007/ZenX-Obfuscator/issues) and include your script (or a small piece that shows the problem), the preset you used, and the full error text. Please report problems with this fork **here**, not to the original Prometheus project.
 
@@ -140,22 +158,24 @@ Use `lua` (or `lua5.1`, `lua5.4`) instead of `luajit` if that's what you install
 
 ## What's different from Prometheus
 
-This fork is based on Prometheus `v0.2` as of [commit c8f13f6](https://github.com/prometheus-lua/Prometheus/tree/c8f13f660366855d3093a11743ccc12088d481a9) (October 2025). Changes made in this fork:
+This fork is based on Prometheus as of [commit a98c501](https://github.com/prometheus-lua/Prometheus/tree/a98c501) (November 2026), with its register VM and control flow flattening. Changes made in this fork:
 
+- **Full Luau syntax.** Type annotations, generics, `type` / `export type` / `type function`, `::` casts, backtick strings (`` `hi {name}` ``), floor division `//` and `//=`, `const`, function attributes like `@native`, and generalized iteration (`for k, v in someTable do`). Types are dropped, everything else keeps working the same. Tests: `tests/luau/`.
+- **Tamper lock** in the VM (Medium, Strong, and the Vmify step): see [Tamper lock](#tamper-lock-medium-strong). Test: `tests/luau/tamper_check.lua`.
+- **Fix for Lua 5.3+ hosts:** NumbersToExpressions could write numbers too big for Luau when the obfuscator itself ran on Lua 5.4 (like the web page does), which broke some Medium/Strong output.
+- **Web page** (`web/`, from the Prometheus playground) set up for this fork: Luau and the Roblox preset by default, published with GitHub Pages.
 - **Drag-and-drop `Obfuscate.bat`** for Windows that finds Lua by itself and asks simple questions.
-- **Also runs on newer Lua (tested on 5.4)**, not only Lua 5.1 / LuaJIT (`src/cli.lua` adds `loadstring` / `setfenv` back when they're missing).
 - **New `Roblox` preset** (EncryptStrings + WrapInFunction, Luau): the light combo that runs reliably in Roblox executors.
 - **New `AntiDeobfuscator` step** (`src/prometheus/steps/AntiDeobfuscator.lua`), added to the Medium and Strong presets. It detects the fake environment used by common Roblox deobfuscator sandboxes and stops the script there.
-- **Fix:** `(f())` and `(...)` in parentheses now keep exactly one value, like real Lua. Before, the parentheses were dropped, so code like `tonumber((s:gsub("a", "")))` broke ("base out of range"). Fixed in the parser, the unparser and the Vmify compiler. Test: `tests/parens.lua`.
 - New beginner README, and a release workflow that builds the Windows zip.
 
-The original Prometheus has kept improving since this fork was made. Check it out for newer features: https://github.com/prometheus-lua/Prometheus
+Check out the original Prometheus too: https://github.com/prometheus-lua/Prometheus
 
 ---
 
 ## Credits
 
-- **Prometheus** by **Elias Oelschner** ([levno-710](https://github.com/levno-710)): the obfuscator this project is built on. Original repository: https://github.com/prometheus-lua/Prometheus. Original docs: https://levno-710.gitbook.io/prometheus/
+- **Prometheus** by **Elias Oelschner** ([levno-710](https://github.com/levno-710)): the obfuscator this project is built on. Original repository: https://github.com/prometheus-lua/Prometheus. The docs in [`doc/`](doc/README.md) are theirs too.
 - Everyone who [contributed to Prometheus](https://github.com/prometheus-lua/Prometheus/graphs/contributors).
 - `src/prometheus/bit.lua` comes from [lua-bit-numberlua](https://github.com/davidm/lua-bit-numberlua) by David Manura (MIT license).
 - Prometheus was inspired by [javascript-obfuscator](https://github.com/javascript-obfuscator/javascript-obfuscator).

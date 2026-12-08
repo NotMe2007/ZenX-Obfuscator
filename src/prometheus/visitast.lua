@@ -1,7 +1,8 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
+-- This Script is Part of the Prometheus Obfuscator by levno-710
 --
--- util.lua
--- This file Provides a Utility function for visiting each node of an ast
+-- visitast.lua
+--
+-- This Script provides a utility function for visiting each node of an AST.
 
 local Ast = require("prometheus.ast");
 local util = require("prometheus.util");
@@ -29,10 +30,10 @@ function visitAst(ast, previsit, postvisit, data)
 			return ast;
 		end
 	end
-	
+
 	-- Is Function Block because global scope is treated like a Function
-	visitBlock(ast.body, previsit, postvisit, data, true);
-	
+	ast.body = visitBlock(ast.body, previsit, postvisit, data, true);
+
 	if(type(postvisit) == "function") then
 		ast = postvisit(ast, data) or ast;
 	end
@@ -45,6 +46,7 @@ local compundStats = lookupify{
 	AstKind.CompoundMulStatement,
 	AstKind.CompoundDivStatement,
 	AstKind.CompoundModStatement,
+	AstKind.CompoundFloorDivStatement,
 	AstKind.CompoundPowStatement,
 	AstKind.CompoundConcatStatement,
 }
@@ -52,6 +54,7 @@ local compundStats = lookupify{
 function visitBlock(block, previsit, postvisit, data, isFunctionBlock)
 	block.isBlock = true;
 	block.isFunctionBlock = isFunctionBlock or false;
+	local parentScope = data.scope;
 	data.scope = block.scope;
 	local parentBlockData = data.blockData;
 	data.blockData = {};
@@ -60,11 +63,13 @@ function visitBlock(block, previsit, postvisit, data, isFunctionBlock)
 		local node, skip = previsit(block, data);
 		block = node or block;
 		if skip then
-			data.scope = table.remove(data.scopeStack);
+			table.remove(data.scopeStack);
+			data.scope = parentScope;
+			data.blockData = parentBlockData;
 			return block
 		end
 	end
-	
+
 	local i = 1;
 	while i <= #block.statements do
 		local statement = table.remove(block.statements, i);
@@ -80,7 +85,8 @@ function visitBlock(block, previsit, postvisit, data, isFunctionBlock)
 	if(type(postvisit) == "function") then
 		block = postvisit(block, data) or block;
 	end
-	data.scope = table.remove(data.scopeStack);
+	table.remove(data.scopeStack);
+	data.scope = parentScope;
 	data.blockData = parentBlockData;
 	return block;
 end
@@ -94,7 +100,7 @@ function visitStatement(statement, previsit, postvisit, data)
 			return statement;
 		end
 	end
-	
+
 	-- Visit Child Nodes of Statement
 	if(statement.kind == AstKind.ReturnStatement) then
 		for i, expression in ipairs(statement.args) do
@@ -128,7 +134,10 @@ function visitStatement(statement, previsit, postvisit, data)
 		statement.body = visitBlock(statement.body, previsit, postvisit, data, false);
 	elseif(statement.kind == AstKind.RepeatStatement) then
 		statement.body = visitBlock(statement.body, previsit, postvisit, data);
+		local parentScope = data.scope;
+		data.scope = statement.body.scope;
 		statement.condition = visitExpression(statement.condition, previsit, postvisit, data);
+		data.scope = parentScope;
 	elseif(statement.kind == AstKind.ForStatement) then
 		statement.initialValue = visitExpression(statement.initialValue, previsit, postvisit, data);
 		statement.finalValue = visitExpression(statement.finalValue, previsit, postvisit, data);
@@ -138,7 +147,7 @@ function visitStatement(statement, previsit, postvisit, data)
 		for i, expression in ipairs(statement.expressions) do
 			statement.expressions[i] = visitExpression(expression, previsit, postvisit, data);
 		end
-		visitBlock(statement.body, previsit, postvisit, data, false);
+		statement.body = visitBlock(statement.body, previsit, postvisit, data, false);
 	elseif(statement.kind == AstKind.IfStatement) then
 		statement.condition = visitExpression(statement.condition, previsit, postvisit, data);
 		statement.body = visitBlock(statement.body, previsit, postvisit, data, false);
@@ -164,7 +173,7 @@ function visitStatement(statement, previsit, postvisit, data)
 			return unpack(statements);
 		end
 	end
-	
+
 	return statement;
 end
 
@@ -183,6 +192,7 @@ local binaryExpressions = lookupify{
 	AstKind.MulExpression,
 	AstKind.DivExpression,
 	AstKind.ModExpression,
+	AstKind.FloorDivExpression,
 	AstKind.PowExpression,
 }
 function visitExpression(expression, previsit, postvisit, data)
@@ -194,23 +204,23 @@ function visitExpression(expression, previsit, postvisit, data)
 			return expression;
 		end
 	end
-	
+
 	if(binaryExpressions[expression.kind]) then
 		expression.lhs = visitExpression(expression.lhs, previsit, postvisit, data);
 		expression.rhs = visitExpression(expression.rhs, previsit, postvisit, data);
 	end
-	
+
 	if(expression.kind == AstKind.NotExpression or expression.kind == AstKind.NegateExpression or expression.kind == AstKind.LenExpression) then
 		expression.rhs = visitExpression(expression.rhs, previsit, postvisit, data);
 	end
-	
+
 	if(expression.kind == AstKind.PassSelfFunctionCallExpression or expression.kind == AstKind.FunctionCallExpression) then
 		expression.base = visitExpression(expression.base, previsit, postvisit, data);
 		for i, arg in ipairs(expression.args) do
 			expression.args[i] = visitExpression(arg, previsit, postvisit, data);
 		end
 	end
-	
+
 	if(expression.kind == AstKind.FunctionLiteralExpression) then
 		local parentFunctionData = data.functionData;
 		data.functionData = {
@@ -221,7 +231,7 @@ function visitExpression(expression, previsit, postvisit, data)
 		expression.body = visitBlock(expression.body, previsit, postvisit, data, true);
 		data.functionData = parentFunctionData;
 	end
-	
+
 	if(expression.kind == AstKind.TableConstructorExpression) then
 		for i, entry in ipairs(expression.entries) do
 			if entry.kind == AstKind.KeyedTableEntry then
@@ -230,15 +240,19 @@ function visitExpression(expression, previsit, postvisit, data)
 			entry.value = visitExpression(entry.value, previsit, postvisit, data);
 		end
 	end
-	
+
 	if(expression.kind == AstKind.IndexExpression or expression.kind == AstKind.AssignmentIndexing) then
 		expression.base = visitExpression(expression.base, previsit, postvisit, data);
 		expression.index = visitExpression(expression.index, previsit, postvisit, data);
 	end
 	if(expression.kind == AstKind.IfElseExpression) then
 		expression.condition = visitExpression(expression.condition, previsit, postvisit, data);
-		expression.true_expr = visitExpression(expression.true_expr, previsit, postvisit, data);
-		expression.false_expr = visitExpression(expression.false_expr, previsit, postvisit, data);
+		expression.true_value = visitExpression(expression.true_value, previsit, postvisit, data);
+		for i, elif in pairs(expression.elseifs) do
+			elif.condition = visitExpression(elif.condition, previsit, postvisit, data);
+			elif.value = visitExpression(elif.value, previsit, postvisit, data);
+		end
+		expression.false_value = visitExpression(expression.false_value, previsit, postvisit, data);
 	end
 
 	if(type(postvisit) == "function") then

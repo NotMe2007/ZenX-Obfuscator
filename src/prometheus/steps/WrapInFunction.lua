@@ -1,4 +1,4 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
+-- This Script is Part of the Prometheus Obfuscator by levno-710
 --
 -- WrapInFunction.lua
 --
@@ -6,7 +6,7 @@
 
 local Step = require("prometheus.step");
 local Ast = require("prometheus.ast");
-local Scope = require("prometheus.scope");
+local Source = require("prometheus.source");
 
 local WrapInFunction = Step:extend();
 WrapInFunction.Description = "This Step Wraps the Entire Script into a Function";
@@ -23,22 +23,17 @@ WrapInFunction.SettingsDescriptor = {
 	}
 }
 
-function WrapInFunction:init(settings)
-	
-end
+function WrapInFunction:init(_) end
 
 function WrapInFunction:apply(ast)
 	for i = 1, self.Iterations, 1 do
 		local body = ast.body;
 
-		local scope = Scope:new(ast.globalScope);
-		body.scope:setParent(scope);
-
-		ast.body = Ast.Block({
+		ast.body = Source.fill(Ast.Block({
 			Ast.ReturnStatement({
 				Ast.FunctionCallExpression(Ast.FunctionLiteralExpression({Ast.VarargExpression()}, body), {Ast.VarargExpression()})
 			});
-		}, scope);
+		}), Source.generated("WrapInFunction"));
 	end
 end
 

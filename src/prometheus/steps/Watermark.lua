@@ -1,4 +1,4 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
+-- This Script is Part of the Prometheus Obfuscator by levno-710
 --
 -- Watermark.lua
 --
@@ -6,7 +6,7 @@
 
 local Step = require("prometheus.step");
 local Ast = require("prometheus.ast");
-local Scope = require("prometheus.scope");
+local Source = require("prometheus.source");
 
 local Watermark = Step:extend();
 Watermark.Description = "This Step will add a watermark to the script";
@@ -17,7 +17,7 @@ Watermark.SettingsDescriptor = {
     name = "Content",
     description = "The Content of the Watermark",
     type = "string",
-    default = "This Script is Part of the Prometheus Obfuscator by Levno_710",
+    default = "This Script is Part of the Prometheus Obfuscator by levno-710",
   },
   CustomVariable = {
     name = "Custom Variable",
@@ -34,25 +34,21 @@ end
 function Watermark:apply(ast)
   local body = ast.body;
   if string.len(self.Content) > 0 then
-    local scope, variable = ast.globalScope:resolve(self.CustomVariable);
-    local watermark = Ast.AssignmentVariable(ast.globalScope, variable);
-
-    local functionScope = Scope:new(body.scope);
-    functionScope:addReferenceToHigherScope(ast.globalScope, variable);
-    
-    local arg = functionScope:addVariable();
-    local statement = Ast.PassSelfFunctionCallStatement(Ast.StringExpression(self.Content), "gsub", {
+    local generatedSpan = Source.generated("Watermark");
+    local watermark = Ast.AssignmentGlobalVariable(self.CustomVariable);
+    local arg = Ast.LocalSymbol("_watermark_arg");
+    local statement = Source.fill(Ast.PassSelfFunctionCallStatement(Ast.StringExpression(self.Content), "gsub", {
       Ast.StringExpression(".+"),
       Ast.FunctionLiteralExpression({
-        Ast.VariableExpression(functionScope, arg)
+        Ast.VariableExpression(arg)
       }, Ast.Block({
         Ast.AssignmentStatement({
           watermark
         }, {
-          Ast.VariableExpression(functionScope, arg)
+          Ast.VariableExpression(arg)
         })
-      }, functionScope))
-    });
+      }))
+    }), generatedSpan);
 
     table.insert(ast.body.statements, 1, statement)
   end

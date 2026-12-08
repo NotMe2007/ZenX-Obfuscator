@@ -58,8 +58,8 @@ echo.
 echo  Pick a protection level:
 echo    1 = Roblox  - encrypts strings, fast, works in executors. Best for Roblox.
 echo    2 = Minify  - only shortens names and removes spaces, no real protection
-echo    3 = Weak    - custom VM + hidden strings
-echo    4 = Medium  - stronger, bigger file
+echo    3 = Weak    - scrambled code order + hidden strings
+echo    4 = Medium  - custom VM + tamper lock, bigger file
 echo    5 = Strong  - strongest, biggest and slowest
 echo.
 choice /c 12345 /n /m " Press 1, 2, 3, 4 or 5: "

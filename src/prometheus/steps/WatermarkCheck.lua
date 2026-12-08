@@ -1,4 +1,4 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
+-- This Script is Part of the Prometheus Obfuscator by levno-710
 --
 -- WatermarkCheck.lua
 --
@@ -6,8 +6,8 @@
 
 local Step = require("prometheus.step");
 local Ast = require("prometheus.ast");
-local Scope = require("prometheus.scope");
 local Watermark = require("prometheus.steps.Watermark");
+local Source = require("prometheus.source");
 
 local WatermarkCheck = Step:extend();
 WatermarkCheck.Description = "This Step will add a watermark to the script";
@@ -18,7 +18,7 @@ WatermarkCheck.SettingsDescriptor = {
     name = "Content",
     description = "The Content of the WatermarkCheck",
     type = "string",
-    default = "This Script is Part of the Prometheus Obfuscator by Levno_710",
+    default = "This Script is Part of the Prometheus Obfuscator by levno-710",
   },
 }
 
@@ -29,22 +29,20 @@ local function callNameGenerator(generatorFunction, ...)
 	return generatorFunction(...);
 end
 
-function WatermarkCheck:init(settings)
-
-end
+function WatermarkCheck:init(_) end
 
 function WatermarkCheck:apply(ast, pipeline)
+  local generatedSpan = Source.generated("WatermarkCheck");
   self.CustomVariable = "_" .. callNameGenerator(pipeline.namegenerator, math.random(10000000000, 100000000000));
   pipeline:addStep(Watermark:new(self));
 
   local body = ast.body;
   local watermarkExpression = Ast.StringExpression(self.Content);
-  local scope, variable = ast.globalScope:resolve(self.CustomVariable);
-  local watermark = Ast.VariableExpression(ast.globalScope, variable);
+  local watermark = Ast.GlobalVariableExpression(self.CustomVariable);
   local notEqualsExpression = Ast.NotEqualsExpression(watermark, watermarkExpression);
-  local ifBody = Ast.Block({Ast.ReturnStatement({})}, Scope:new(ast.body.scope));
+  local ifBody = Ast.Block({Ast.ReturnStatement({})});
 
-  table.insert(body.statements, 1, Ast.IfStatement(notEqualsExpression, ifBody, {}, nil));
+  table.insert(body.statements, 1, Source.fill(Ast.IfStatement(notEqualsExpression, ifBody, {}, nil), generatedSpan));
 end
 
 return WatermarkCheck;

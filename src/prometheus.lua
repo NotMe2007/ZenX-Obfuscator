@@ -1,6 +1,7 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
+-- This Script is Part of the Prometheus Obfuscator by levno-710
 --
 -- prometheus.lua
+--
 -- This file is the entrypoint for Prometheus
 
 -- Configure package.path for require
@@ -19,7 +20,7 @@ if not pcall(function()
 end) then
     local oldMathRandom = math.random;
     math.random = function(a, b)
-        if not a and b then
+        if not a then
             return oldMathRandom();
         end
         if not b then
@@ -48,24 +49,28 @@ end
 
 
 -- Require Prometheus Submodules
-local Pipeline  = require("prometheus.pipeline");
+local Pipeline = require("prometheus.pipeline");
 local highlight = require("highlightlua");
-local colors    = require("colors");
-local Logger    = require("logger");
-local Presets   = require("presets");
-local Config    = require("config");
-local util      = require("prometheus.util");
+local colors = require("colors");
+local Logger = require("logger");
+local Presets = require("presets");
+local Config = require("config");
+local util = require("prometheus.util");
+local SourceMap = require("prometheus.sourcemap");
+local Traceback = require("prometheus.traceback");
 
 -- Restore package.path
 package.path = oldPkgPath;
 
 -- Export
 return {
-    Pipeline  = Pipeline;
-    colors    = colors;
-    Config    = util.readonly(Config); -- Readonly
-    Logger    = Logger;
+    Pipeline = Pipeline;
+    SourceMap = SourceMap;
+    Traceback = Traceback;
+    colors = colors;
+    Config = util.readonly(Config); -- Readonly
+    Logger = Logger;
     highlight = highlight;
-    Presets   = Presets;
+    Presets = Presets;
 }
 

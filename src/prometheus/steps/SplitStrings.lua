@@ -1,4 +1,4 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
+-- This Script is Part of the Prometheus Obfuscator by levno-710
 --
 -- SplitStrings.lua
 --
@@ -9,6 +9,7 @@ local Ast = require("prometheus.ast");
 local visitAst = require("prometheus.visitast");
 local Parser = require("prometheus.parser");
 local util = require("prometheus.util");
+local Source = require("prometheus.source");
 local enums = require("prometheus.enums")
 
 local LuaVersion = enums.LuaVersion;
@@ -18,8 +19,8 @@ SplitStrings.Description = "This Step splits Strings to a specific or random len
 SplitStrings.Name = "Split Strings";
 
 SplitStrings.SettingsDescriptor = {
-	Treshold = {
-		name = "Treshold",
+	Threshold = {
+		name = "Threshold",
 		description = "The relative amount of nodes that will be affected",
 		type = "number",
 		default = 1,
@@ -56,7 +57,7 @@ SplitStrings.SettingsDescriptor = {
 	CustomFunctionType = {
 		name = "CustomFunctionType",
 		description = "The Type of Function code injection This Option only applies when custom Concatenation is selected.\
-Note that when chosing inline, the code size may increase significantly!",
+Note that when choosing inline, the code size may increase significantly!",
 		type = "enum",
 		values = {
 			"global",
@@ -82,8 +83,7 @@ local function generateTableConcatNode(chunks, data)
 		table.insert(chunkNodes, Ast.TableEntry(Ast.StringExpression(chunk)));
 	end
 	local tb = Ast.TableConstructorExpression(chunkNodes);
-	data.scope:addReferenceToHigherScope(data.tableConcatScope, data.tableConcatId);
-	return Ast.FunctionCallExpression(Ast.VariableExpression(data.tableConcatScope, data.tableConcatId), {tb});	
+	return Ast.FunctionCallExpression(Ast.VariableExpression(data.tableConcatSymbol), {tb});
 end
 
 local function generateStrCatNode(chunks)
@@ -127,32 +127,32 @@ local function generateCustomNodeArgs(chunks, data, variant)
 		shuffledIndices[i] = i;
 	end
 	util.shuffle(shuffledIndices);
-	
+
 	for i, v in ipairs(shuffledIndices) do
 		shuffled[v] = chunks[i];
 	end
-	
+
 	-- Custom Function Type 1
 	if variant == 1 then
 		local args = {};
 		local tbNodes = {};
-		
+
 		for i, v in ipairs(shuffledIndices) do
 			table.insert(args, Ast.TableEntry(Ast.NumberExpression(v)));
 		end
-		
+
 		for i, chunk in ipairs(shuffled) do
 			table.insert(tbNodes, Ast.TableEntry(Ast.StringExpression(chunk)));
 		end
-		
+
 		local tb = Ast.TableConstructorExpression(tbNodes);
-		
+
 		table.insert(args, Ast.TableEntry(tb));
 		return {Ast.TableConstructorExpression(args)};
-		
+
 	-- Custom Function Type 2
 	else
-		
+
 		local args = {};
 		for i, v in ipairs(shuffledIndices) do
 			table.insert(args, Ast.TableEntry(Ast.NumberExpression(v)));
@@ -162,55 +162,49 @@ local function generateCustomNodeArgs(chunks, data, variant)
 		end
 		return {Ast.TableConstructorExpression(args)};
 	end
-	
+
 end
 
-local function generateCustomFunctionLiteral(parentScope, variant)
+local function generateCustomFunctionLiteral(variant)
 	local parser = Parser:new({
-		LuaVersion = LuaVersion.Lua52;
+		LuaVersion = LuaVersion.Lua51;
 	});
 
 	-- Custom Function Type 1
 	if variant == 1 then
-		local funcDeclNode = parser:parse(custom1Code).body.statements[1];
+		local funcDeclNode = parser:parse(custom1Code, Source.internal("SplitStrings.CustomFunction1", custom1Code)).body.statements[1];
 		local funcBody = funcDeclNode.body;
 		local funcArgs = funcDeclNode.args;
-		funcBody.scope:setParent(parentScope);
-		return Ast.FunctionLiteralExpression(funcArgs, funcBody);
-		
+		return Source.fill(Ast.FunctionLiteralExpression(funcArgs, funcBody), Source.generated("SplitStrings.CustomFunction"));
+
 		-- Custom Function Type 2
 	else
-		local funcDeclNode = parser:parse(custom2Code).body.statements[1];
+		local funcDeclNode = parser:parse(custom2Code, Source.internal("SplitStrings.CustomFunction2", custom2Code)).body.statements[1];
 		local funcBody = funcDeclNode.body;
 		local funcArgs = funcDeclNode.args;
-		funcBody.scope:setParent(parentScope);
-		return Ast.FunctionLiteralExpression(funcArgs, funcBody);
+		return Source.fill(Ast.FunctionLiteralExpression(funcArgs, funcBody), Source.generated("SplitStrings.CustomFunction"));
 	end
 end
 
-local function generateGlobalCustomFunctionDeclaration(ast, data)
+local function generateGlobalCustomFunctionDeclaration(data)
 	local parser = Parser:new({
-		LuaVersion = LuaVersion.Lua52;
+		LuaVersion = LuaVersion.Lua51;
 	});
-	
+
 	-- Custom Function Type 1
 	if data.customFunctionVariant == 1 then
-		local astScope = ast.body.scope;
-		local funcDeclNode = parser:parse(custom1Code).body.statements[1];
+		local funcDeclNode = parser:parse(custom1Code, Source.internal("SplitStrings.GlobalFunction1", custom1Code)).body.statements[1];
 		local funcBody = funcDeclNode.body;
 		local funcArgs = funcDeclNode.args;
-		funcBody.scope:setParent(astScope);
-		return Ast.LocalVariableDeclaration(astScope, {data.customFuncId},
-		{Ast.FunctionLiteralExpression(funcArgs, funcBody)});
+		return Source.fill(Ast.LocalVariableDeclaration({data.customFuncSymbol},
+		{Ast.FunctionLiteralExpression(funcArgs, funcBody)}), Source.generated("SplitStrings.GlobalFunction"));
 	-- Custom Function Type 2
 	else
-		local astScope = ast.body.scope;
-		local funcDeclNode = parser:parse(custom2Code).body.statements[1];
+		local funcDeclNode = parser:parse(custom2Code, Source.internal("SplitStrings.GlobalFunction2", custom2Code)).body.statements[1];
 		local funcBody = funcDeclNode.body;
 		local funcArgs = funcDeclNode.args;
-		funcBody.scope:setParent(astScope);
-		return Ast.LocalVariableDeclaration(data.customFuncScope, {data.customFuncId},
-		{Ast.FunctionLiteralExpression(funcArgs, funcBody)});
+		return Source.fill(Ast.LocalVariableDeclaration({data.customFuncSymbol},
+		{Ast.FunctionLiteralExpression(funcArgs, funcBody)}), Source.generated("SplitStrings.GlobalFunction"));
 	end
 end
 
@@ -219,77 +213,70 @@ function SplitStrings:variant()
 end
 
 function SplitStrings:apply(ast, pipeline)
-	local data = {};
-	
-	
+	local data = { generatedSpan = Source.generated("SplitStrings") };
+
+
 	if(self.ConcatenationType == "table") then
-		local scope = ast.body.scope;
-		local id = scope:addVariable();
-		data.tableConcatScope = scope;
-		data.tableConcatId = id;
+		data.tableConcatSymbol = Ast.LocalSymbol("_table_concat");
 	elseif(self.ConcatenationType == "custom") then
 		data.customFunctionType = self.CustomFunctionType;
 		if data.customFunctionType == "global" then
-			local scope = ast.body.scope;
-			local id = scope:addVariable();
-			data.customFuncScope = scope;
-			data.customFuncId = id;
+			data.customFuncSymbol = Ast.LocalSymbol("_custom_concat");
 			data.customFunctionVariant = self:variant();
 		end
 	end
-	
-	
+
+
 	local customLocalFunctionsCount = self.CustomLocalFunctionsCount;
 	local self2 = self;
-	
-	visitAst(ast, function(node, data) 
+
+	visitAst(ast, function(node, data)
 		-- Previsit Function
-		
+
 		-- Create Local Function declarations
 		if(self.ConcatenationType == "custom" and data.customFunctionType == "local" and node.kind == Ast.AstKind.Block and node.isFunctionBlock) then
 			data.functionData.localFunctions = {};
 			for i = 1, customLocalFunctionsCount, 1 do
-				local scope = data.scope;
-				local id = scope:addVariable();
+				local symbol = Ast.LocalSymbol("_custom_concat");
 				local variant = self:variant();
 				table.insert(data.functionData.localFunctions, {
-					scope = scope,
-					id = id,
+					symbol = symbol,
 					variant = variant,
 					used = false,
 				});
 			end
 		end
-		
+
 	end, function(node, data)
 		-- PostVisit Function
-		
+
 		-- Create actual function literals for local customFunctionType
 		if(self.ConcatenationType == "custom" and data.customFunctionType == "local" and node.kind == Ast.AstKind.Block and node.isFunctionBlock) then
 			for i, func in ipairs(data.functionData.localFunctions) do
 				if func.used then
-					local literal = generateCustomFunctionLiteral(func.scope, func.variant);
-					table.insert(node.statements, 1, Ast.LocalVariableDeclaration(func.scope, {func.id}, {literal}));
+					local literal = generateCustomFunctionLiteral(func.variant);
+					table.insert(node.statements, 1, Source.fill(Ast.LocalVariableDeclaration({func.symbol}, {literal}), data.generatedSpan));
 				end
 			end
 		end
-		
-		
+
+
 		-- Apply Only to String nodes
 		if(node.kind == Ast.AstKind.StringExpression) then
+			local original = node;
 			local str = node.value;
 			local chunks = {};
 			local i = 1;
-			
+
 			-- Split String into Parts of length between MinLength and MaxLength
 			while i <= string.len(str) do
 				local len = math.random(self.MinLength, self.MaxLength);
 				table.insert(chunks, string.sub(str, i, i + len - 1));
 				i = i + len;
 			end
-			
+
 			if(#chunks > 1) then
-				if math.random() < self.Treshold then
+				if math.random() < self.Threshold then
 					if self.ConcatenationType == "strcat" then
 						node = generateStrCatNode(chunks);
 					elseif self.ConcatenationType == "table" then
@@ -297,41 +284,34 @@ function SplitStrings:apply(ast, pipeline)
 					elseif self.ConcatenationType == "custom" then
 						if self.CustomFunctionType == "global" then
 							local args = generateCustomNodeArgs(chunks, data, data.customFunctionVariant);
-							-- Add Reference for Variable Renaming
-							data.scope:addReferenceToHigherScope(data.customFuncScope, data.customFuncId);
-							node = Ast.FunctionCallExpression(Ast.VariableExpression(data.customFuncScope, data.customFuncId), args);
+							node = Ast.FunctionCallExpression(Ast.VariableExpression(data.customFuncSymbol), args);
 						elseif self.CustomFunctionType == "local" then
 							local lfuncs = data.functionData.localFunctions;
 							local idx = math.random(1, #lfuncs);
 							local func = lfuncs[idx];
 							local args = generateCustomNodeArgs(chunks, data, func.variant);
 							func.used = true;
-							-- Add Reference for Variable Renaming
-							data.scope:addReferenceToHigherScope(func.scope, func.id);
-							node = Ast.FunctionCallExpression(Ast.VariableExpression(func.scope, func.id), args);
+							node = Ast.FunctionCallExpression(Ast.VariableExpression(func.symbol), args);
 						elseif self.CustomFunctionType == "inline" then
 							local variant = self:variant();
 							local args = generateCustomNodeArgs(chunks, data, variant);
-							local literal = generateCustomFunctionLiteral(data.scope, variant);
+							local literal = generateCustomFunctionLiteral(variant);
 							node = Ast.FunctionCallExpression(literal, args);
 						end
 					end
 				end
 			end
-			
-			return node, true;
+
+			return Source.inherit(node, original), true;
 		end
 	end, data)
-	
-	
+
+
 	if(self.ConcatenationType == "table") then
-		local globalScope = data.globalScope;
-		local tableScope, tableId = globalScope:resolve("table")
-		ast.body.scope:addReferenceToHigherScope(globalScope, tableId);
-		table.insert(ast.body.statements, 1, Ast.LocalVariableDeclaration(data.tableConcatScope, {data.tableConcatId}, 
-		{Ast.IndexExpression(Ast.VariableExpression(tableScope, tableId), Ast.StringExpression("concat"))}));
+		table.insert(ast.body.statements, 1, Source.fill(Ast.LocalVariableDeclaration({data.tableConcatSymbol},
+		{Ast.IndexExpression(Ast.GlobalVariableExpression("table"), Ast.StringExpression("concat"))}), data.generatedSpan));
 	elseif(self.ConcatenationType == "custom" and self.CustomFunctionType == "global") then
-		table.insert(ast.body.statements, 1, generateGlobalCustomFunctionDeclaration(ast, data));
+		table.insert(ast.body.statements, 1, generateGlobalCustomFunctionDeclaration(data));
 	end
 end
 

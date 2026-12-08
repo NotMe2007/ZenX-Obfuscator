@@ -1,4 +1,4 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
+-- This Script is Part of the Prometheus Obfuscator by levno-710
 -- AntiDeobfuscator step added in this fork (not part of the original Prometheus)
 --
 -- AntiDeobfuscator.lua
@@ -8,11 +8,11 @@
 
 local Step = require("prometheus.step");
 local Ast = require("prometheus.ast");
-local Scope = require("prometheus.scope");
 local RandomStrings = require("prometheus.randomStrings")
 local Parser = require("prometheus.parser");
 local Enums = require("prometheus.enums");
 local logger = require("logger");
+local Source = require("prometheus.source");
 
 local AntiDeobfuscator = Step:extend();
 AntiDeobfuscator.Description = "This Step detects and crashes deobfuscators like WeAreDevs-Deobfuscator by checking for mock environment signatures.";
@@ -222,9 +222,8 @@ do
 end
 ]];
 
-    local parsed = Parser:new({LuaVersion = Enums.LuaVersion.Lua51}):parse(code);
+    local parsed = Parser:new({LuaVersion = Enums.LuaVersion.Lua51}):parse(code, Source.internal("AntiDeobfuscator", code));
     local doStat = parsed.body.statements[1];
-    doStat.body.scope:setParent(ast.body.scope);
     table.insert(ast.body.statements, 1, doStat);
 
     return ast;

@@ -1,0 +1,48 @@
+-- Emit scattered data, startup reconstruction, and a generated interpreter.
+local Parser = require('prometheus.parser')
+local Enums = require('prometheus.enums')
+local Runtime = require('prometheus.vm.runtime')
+local Layout = require('prometheus.vm.layout')
+local Data = require('prometheus.vm.data')
+local Source = require('prometheus.source')
+local opcodes = require('prometheus.vm.opcodes')
+local Ast = require('prometheus.ast')
+local visitAst = require('prometheus.visitast')
+local Emit = {}
+
+-- Collect optional opcodes (such as LuaU floor division) used anywhere in the prototype tree.
+local function usedOptional(proto, found)
+    found = found or {}
+    for _, instruction in ipairs(proto.code) do
+        if instruction[1] == opcodes.IDIV then found.IDIV = true end
+    end
+    for _, child in ipairs(proto.children) do usedOptional(child, found) end
+    return found
+end
+
+function Emit.source(proto, layout)
+    layout = layout or Layout.new(usedOptional(proto))
+    local data, tables, root, seal = Data.encode(proto, layout)
+    local initializer = 'rebuild(' .. data .. ',' .. tables .. ',' .. root .. ',' .. seal .. ')'
+    local source, count = Runtime.build(layout):gsub('__PROTOTYPES__', function() return initializer end)
+    assert(count == 1, 'Runtime template must contain one prototype marker')
+    return Data.rebuild .. source
+end
+
+function Emit.ast(proto)
+    local source = Emit.source(proto)
+    -- The runtime is plain Lua 5.1 unless the script used LuaU floor division.
+    local version = usedOptional(proto).IDIV and Enums.LuaVersion.LuaU or Enums.LuaVersion.Lua51
+    local ast = Parser:new({LuaVersion = version}):parse(source, Source.internal('VM', source))
+    -- The runtime only loops over real iterator functions
+    visitAst(ast, function(node)
+        if node.kind == Ast.AstKind.ForInStatement then node.nativeIteration = true end
+    end)
+    local invocation = ast.body.statements[#ast.body.statements].args[1]
+    ast.vmRuntime = invocation.base
+    -- Only the large shard literal stays native. Cff protects the reconstruction call/helper.
+    ast.vmData = invocation.args[1].args[1]
+    return ast
+end
+
+return Emit

@@ -1,19 +1,45 @@
 name: Test
 on:
   push:
+    branches:
+      - main
+      - "claude/**"
   pull_request:
     branches:
       - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  test-linux:
+  test:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - name: Checkout repo
         uses: actions/checkout@v6
-      - name: Install Lua
-        uses: leafo/gh-actions-lua@v11
-        with:
-          luaVersion: 5.1
-      - name: Run test case
-        run: lua ./tests.lua --Linux --CI
+      - name: Install Lua 5.1, Lua 5.4 and Luau
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lua5.1 lua5.4 unzip
+          curl -fsSLo /tmp/luau-ubuntu.zip https://github.com/luau-lang/luau/releases/latest/download/luau-ubuntu.zip
+          sudo unzip -j /tmp/luau-ubuntu.zip luau -d /usr/local/bin
+          sudo chmod +x /usr/local/bin/luau
+          lua5.1 -v && lua5.4 -v && printf 'print(`luau {1 + 1}`)\n' > /tmp/check.lua && luau /tmp/check.lua
+      - name: Unit tests
+        run: |
+          for test in tests/harness/*.lua; do
+            echo "== $test"
+            timeout 120 lua5.1 "$test"
+          done
+          python3 tests/harness/source-maps.py
+          python3 tests/harness/runner.py
+      - name: Regression suite (Lua 5.1 and Luau)
+        run: lua5.1 docker-test-runner.lua --iterations=2 --suite=existing --timeout=60
+      - name: Luau syntax and Roblox-style scripts, every preset
+        run: tests/luau/run.sh 2
+      - name: Same, obfuscated with Lua 5.4 (like the web page)
+        run: LUA=lua5.4 tests/luau/run.sh 1
+      - name: Tamper lock
+        run: lua5.1 tests/luau/tamper_check.lua

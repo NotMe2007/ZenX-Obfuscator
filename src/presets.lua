@@ -1,218 +1,149 @@
--- This Script is Part of the Prometheus Obfuscator by Levno_710
+-- This Script is Part of the Prometheus Obfuscator by levno-710
 --
--- pipeline.lua
+-- presets.lua
 --
--- This Script Provides some configuration presets
+-- This Script provides the predefined obfuscation presets for Prometheus
 
 return {
-    -- Roblox: light protection that is known to run fine in Roblox executors.
-    -- Encrypts strings and wraps the script in a function. No VM, so it stays
-    -- fast and avoids the "too many locals" / crash problems of the heavier presets.
-    ["Roblox"] = {
-        -- Roblox scripts are Luau
-        LuaVersion = "LuaU";
-        -- No VarNamePrefix is applied
-        VarNamePrefix = "";
-        -- Name Generator for Variables
-        NameGenerator = "MangledShuffled";
-        -- No pretty printing
-        PrettyPrint = false;
-        -- Seed is generated based on current time
-        Seed = 0;
-        -- Obfuscation steps
-        Steps = {
-            {
-                Name = "EncryptStrings";
-                Settings = {
+	-- Roblox: light, fast protection for Roblox (Luau) scripts.
+	-- Encrypts strings and wraps the script in a function. No VM, so big
+	-- scripts stay fast. Use Medium or Strong for heavier protection.
+	["Roblox"] = {
+		LuaVersion = "LuaU",
+		VarNamePrefix = "",
+		NameGenerator = "MangledShuffled",
+		PrettyPrint = false,
+		Seed = 0,
+		Steps = {
+			{ Name = "EncryptStrings", Settings = {} },
+			{ Name = "WrapInFunction", Settings = {} },
+		},
+	},
 
-                };
-            },
-            {
-                Name = "WrapInFunction";
-                Settings = {
+	-- Minifies your code. Does not obfuscate it. No performance loss.
+	["Minify"] = {
+		LuaVersion = "Lua51",
+		VarNamePrefix = "",
+		NameGenerator = "MangledShuffled",
+		PrettyPrint = false,
+		Seed = 0,
+		Steps = {},
+	},
 
-                }
-            },
-        }
-    };
-    ["Minify"] = {
-        -- The default LuaVersion is Lua51
-        LuaVersion = "Lua51";
-        -- For minifying no VarNamePrefix is applied
-        VarNamePrefix = "";
-        -- Name Generator for Variables
-        NameGenerator = "MangledShuffled";
-        -- No pretty printing
-        PrettyPrint = false;
-        -- Seed is generated based on current time
-        Seed = 0;
-        -- No obfuscation steps
-        Steps = {
+	-- Weak obfuscation. Very readable, low performance loss.
+	["Weak"] = {
+		LuaVersion = "Lua51",
+		VarNamePrefix = "",
+		NameGenerator = "MangledShuffled",
+		PrettyPrint = false,
+		Seed = 0,
+		Steps = {
+			{ Name = "Cff", Settings = {} },
+			{
+				Name = "ConstantArray",
+				Settings = {
+					Threshold = 1,
+					StringsOnly = true
+				},
+			},
+			{ Name = "WrapInFunction", Settings = {} },
+		},
+	},
 
-        }
-    };
-    ["Weak"] = {
-        -- The default LuaVersion is Lua51
-        LuaVersion = "Lua51";
-        -- For minifying no VarNamePrefix is applied
-        VarNamePrefix = "";
-        -- Name Generator for Variables that look like this: IlI1lI1l
-        NameGenerator = "MangledShuffled";
-        -- No pretty printing
-        PrettyPrint = false;
-        -- Seed is generated based on current time
-        Seed = 0;
-        -- Obfuscation steps
-        Steps = {
-            {
-                Name = "Vmify";
-                Settings = {
-                    
-                };
-            },
-            {
-                Name = "ConstantArray";
-                Settings = {
-                    Treshold    = 1;
-                    StringsOnly = true;
-                }
-            },
-            {
-                Name = "WrapInFunction";
-                Settings = {
+	-- Standalone control-flow flattening for tests and custom pipelines.
+	-- It is not recommended to use this preset for obfuscation.
+	-- Use the Weak, Medium, or Strong for obfuscation instead.
+	["Cff"] = {
+		LuaVersion = "Lua51",
+		VarNamePrefix = "",
+		NameGenerator = "MangledShuffled",
+		PrettyPrint = false,
+		Seed = 0,
+		Steps = {
+			{ Name = "Cff", Settings = {} },
+		},
+	},
 
-                }
-            },
-        }
-    };
-    ["Medium"] = {
-        -- The default LuaVersion is Lua51
-        LuaVersion = "Lua51";
-        -- For minifying no VarNamePrefix is applied
-        VarNamePrefix = "";
-        -- Name Generator for Variables
-        NameGenerator = "MangledShuffled";
-        -- No pretty printing
-        PrettyPrint = false;
-        -- Seed is generated based on current time
-        Seed = 0;
-        -- Obfuscation steps
-        Steps = {
-            {
-                Name = "AntiDeobfuscator";
-                Settings = {
-                    CrashMode = "loop";
-                    Obfuscate = true;
-                };
-            },
-            {
-                Name = "EncryptStrings";
-                Settings = {
+	-- Standalone register VM for tests and custom pipelines.
+	["Vmify"] = {
+		LuaVersion = "Lua51",
+		VarNamePrefix = "",
+		NameGenerator = "MangledShuffled",
+		PrettyPrint = false,
+		Seed = 0,
+		Steps = {
+			{ Name = "Vmify", Settings = {} },
+		},
+	},
 
-                };
-            },
-            {
-                Name = "AntiTamper";
-                Settings = {
-                    UseDebug = false;
-                };
-            },
-            {
-                Name = "Vmify";
-                Settings = {
-                    
-                };
-            },
-            {
-                Name = "ConstantArray";
-                Settings = {
-                    Treshold    = 1;
-                    StringsOnly = true;
-                    Shuffle     = true;
-                    Rotate      = true;
-                    LocalWrapperTreshold = 0;
-                }
-            },
-            {
-                Name = "NumbersToExpressions";
-                Settings = {
+	-- Medium obfuscation. Moderate obfuscation, moderate performance loss.
+	["Medium"] = {
+		LuaVersion = "Lua51",
+		VarNamePrefix = "",
+		NameGenerator = "MangledShuffled",
+		PrettyPrint = false,
+		Seed = 0,
+		Steps = {
+			{ Name = "AntiDeobfuscator", Settings = { CrashMode = "loop" } },
+			{ Name = "Vmify", Settings = {} },
+			{ Name = "EncryptStrings", Settings = { HoistVmStrings = true } },
+			{
+				Name = "AntiTamper",
+				Settings = {
+					UseDebug = false,
+				},
+			},
+			{
+				Name = "ConstantArray",
+				Settings = {
+					Threshold = 1,
+					StringsOnly = true,
+					Shuffle = true,
+					Rotate = true,
+					LocalWrapperThreshold = 0,
+				},
+			},
+			{ Name = "WrapInFunction", Settings = {} },
+			{ Name = "Cff", Settings = { ExcludeVm = true } },
+			{ Name = "NumbersToExpressions", Settings = {} },
+		},
+	},
 
-                }
-            },
-            {
-                Name = "WrapInFunction";
-                Settings = {
-
-                }
-            },
-        }
-    };
-    ["Strong"] = {
-        -- The default LuaVersion is Lua51
-        LuaVersion = "Lua51";
-        -- For minifying no VarNamePrefix is applied
-        VarNamePrefix = "";
-        -- Name Generator for Variables that look like this: IlI1lI1l
-        NameGenerator = "MangledShuffled";
-        -- No pretty printing
-        PrettyPrint = false;
-        -- Seed is generated based on current time
-        Seed = 0;
-        -- Obfuscation steps
-        Steps = {
-            {
-                Name = "AntiDeobfuscator";
-                Settings = {
-                    CrashMode = "memory";
-                    Obfuscate = true;
-                };
-            },
-            {
-                Name = "Vmify";
-                Settings = {
-                    
-                };
-            },
-            {
-                Name = "EncryptStrings";
-                Settings = {
-
-                };
-            },
-            {
-                Name = "AntiTamper";
-                Settings = {
-
-                };
-            },
-            {
-                Name = "Vmify";
-                Settings = {
-                    
-                };
-            },
-            {
-                Name = "ConstantArray";
-                Settings = {
-                    Treshold    = 1;
-                    StringsOnly = true;
-                    Shuffle     = true;
-                    Rotate      = true;
-                    LocalWrapperTreshold = 0;
-                }
-            },
-            {
-                Name = "NumbersToExpressions";
-                Settings = {
-
-                }
-            },
-            {
-                Name = "WrapInFunction";
-                Settings = {
-
-                }
-            },
-        }
-    },
+	-- Strong obfuscation, high performance loss.
+	["Strong"] = {
+		LuaVersion = "Lua51",
+		VarNamePrefix = "",
+		NameGenerator = "MangledShuffled",
+		PrettyPrint = false,
+		Seed = 0,
+		Steps = {
+			{ Name = "AntiDeobfuscator", Settings = { CrashMode = "memory" } },
+			{ Name = "Vmify", Settings = {} },
+			{ Name = "EncryptStrings", Settings = {} },
+			{
+				Name = "AntiTamper",
+				Settings = {
+					UseDebug = false,
+				},
+			},
+			{ Name = "Cff", Settings = {} },
+			{
+				Name = "ConstantArray",
+				Settings = {
+					Threshold = 1,
+					StringsOnly = true,
+					Shuffle = true,
+					Rotate = true,
+					LocalWrapperThreshold = 0
+				},
+			},
+			{
+				Name = "NumbersToExpressions",
+				Settings = {
+					NumberRepresentationMutation = true
+				},
+			},
+			{ Name = "WrapInFunction", Settings = {} },
+		},
+	},
 }
