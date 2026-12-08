@@ -1,0 +1,46 @@
+name: Feature request
+description: An idea for a new feature or something that could work better.
+title: "[Idea] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: Got an idea? Tell us what you'd like and why it would help.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: What is it about?
+      options:
+        - Protection (new step, stronger presets)
+        - Luau / Roblox support
+        - Web page
+        - Windows app (Obfuscate.bat)
+        - Speed or file size
+        - Docs / README
+        - Something else
+    validations:
+      required: true
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What should it do?
+    validations:
+      required: true
+
+  - type: textarea
+    id: why
+    attributes:
+      label: Why would it help?
+      description: What are you trying to do that's hard right now?
+    validations:
+      required: true
+
+  - type: textarea
+    id: example
+    attributes:
+      label: Example (optional)
+      description: A small script or a screenshot that shows what you mean. Remove anything private first.
+      render: lua

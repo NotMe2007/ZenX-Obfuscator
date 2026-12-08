@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Try it in your browser
+    url: https://notme2007.github.io/ZenX-Obfuscator/
+    about: Paste a script, press Obfuscate, copy. A quick way to check if a problem still happens.
+  - name: Download the Windows app
+    url: https://github.com/NotMe2007/ZenX-Obfuscator/releases/latest
+    about: The latest release, with Obfuscate.bat. Updating may already fix your problem.

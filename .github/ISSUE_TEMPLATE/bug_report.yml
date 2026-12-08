@@ -1,0 +1,123 @@
+name: Bug report
+description: The obfuscator gave an error, or the obfuscated script doesn't work.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! A few quick questions so we can fix it.
+
+        **Don't paste anything private.** Remove keys, Discord webhooks, passwords and tokens from your script before you share it. A small piece of code that still shows the problem is best.
+
+  - type: dropdown
+    id: problem
+    attributes:
+      label: What went wrong?
+      options:
+        - The obfuscator showed an error (it didn't make a file)
+        - The obfuscated script errors when it runs
+        - The obfuscated script runs, but does something different
+        - The output is too slow or too big
+        - Something else
+    validations:
+      required: true
+
+  - type: dropdown
+    id: where
+    attributes:
+      label: How did you obfuscate it?
+      options:
+        - Web page (notme2007.github.io/ZenX-Obfuscator)
+        - Windows app (Obfuscate.bat)
+        - Command line (cli.lua)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: preset
+    attributes:
+      label: Preset
+      options:
+        - Roblox
+        - Minify
+        - Weak
+        - Medium
+        - Strong
+        - My own config
+    validations:
+      required: true
+
+  - type: dropdown
+    id: language
+    attributes:
+      label: Script type
+      description: In the Windows app this is the "Is this a Roblox script?" question.
+      options:
+        - Roblox / Luau
+        - Normal Lua 5.1
+    validations:
+      required: true
+
+  - type: dropdown
+    id: runs-in
+    attributes:
+      label: Where does the obfuscated script run?
+      options:
+        - Roblox (executor)
+        - Roblox Studio
+        - Lua 5.1 / LuaJIT
+        - Somewhere else (say below)
+        - It doesn't get that far (the obfuscator itself failed)
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The release you downloaded, like v2.0.0. Write "web page" if you used the website.
+      placeholder: v2.0.0
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you expect, and what happened instead?
+      placeholder: My script prints the player's name, but after Medium it errors on the first line.
+    validations:
+      required: true
+
+  - type: textarea
+    id: error
+    attributes:
+      label: Error message
+      description: Copy the full error text, including the line it points to. No need for backticks.
+      render: text
+
+  - type: textarea
+    id: script
+    attributes:
+      label: Script that shows the problem
+      description: The smallest part of your ORIGINAL (not obfuscated) script that still breaks. Remove anything private first.
+      render: lua
+
+  - type: input
+    id: share-link
+    attributes:
+      label: Web page share link (optional)
+      description: On the web page, press the share button after obfuscating to copy a link that recreates your exact run. The link contains your script, so only share it if that's OK.
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send
+      options:
+        - label: I removed keys, webhooks, passwords and tokens from everything I pasted.
+          required: true
+        - label: I checked that my original script works before obfuscating it.
+          required: false
+        - label: I tried the Roblox preset too (it's the lightest one that works in Roblox).
+          required: false
