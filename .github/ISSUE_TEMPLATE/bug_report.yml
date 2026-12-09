@@ -76,8 +76,8 @@ body:
     id: version
     attributes:
       label: Version
-      description: The release you downloaded, like v2.0.0. Write "web page" if you used the website.
-      placeholder: v2.0.0
+      description: The release you downloaded, like v2.1.0. Write "web page" if you used the website.
+      placeholder: v2.1.0
     validations:
       required: true
 
