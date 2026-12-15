@@ -90,6 +90,8 @@ test("share link can be created after obfuscation fails", async ({ browser, page
   await page.keyboard.type("local =")
 
   await page.getByRole("button", { name: "Obfuscate" }).click()
+  // The script has a syntax error, so the check asks first.
+  await page.getByRole("dialog").getByRole("button", { name: "Obfuscate anyway" }).click()
   await expect(page.getByText("Obfuscation failed")).toBeVisible({ timeout: 30000 })
 
   await page.getByRole("button", { name: "Share link" }).click()

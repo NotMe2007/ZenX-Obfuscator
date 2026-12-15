@@ -17,8 +17,11 @@ function GithubMark({ className }: { className?: string }) {
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
+import type { EditorView } from "@codemirror/view"
+
 import { CodeEditor } from "@/components/CodeEditor"
 import { GistDialog } from "@/components/GistDialog"
+import { ObfuscateGuard } from "@/components/ObfuscateGuard"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -28,6 +31,16 @@ import { Separator } from "@/components/ui/separator"
 import { Toaster } from "@/components/ui/sonner"
 import { Switch } from "@/components/ui/switch"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
+import { collectProblems } from "@/editor/diagnostics"
+import {
+  EXECUTOR_LABELS,
+  loadExecutorChoice,
+  saveExecutorChoice,
+  type ExecutorChoice,
+} from "@/editor/executorApi"
+import { cardFor, parserProblem } from "@/editor/explain"
+import { lineAndColumn, type Problem } from "@/editor/problems"
+import { checkSyntaxInWorker } from "@/editor/syntaxClient"
 import {
   LUA_VERSIONS,
   PRESETS,
@@ -132,6 +145,10 @@ export default function App() {
   const [copied, setCopied] = useState(false)
   const [gistOpen, setGistOpen] = useState(false)
   const [lastObfuscation, setLastObfuscation] = useState<LastObfuscation | null>(null)
+  const [executor, setExecutor] = useState<ExecutorChoice>(loadExecutorChoice)
+  const [guardProblems, setGuardProblems] = useState<Problem[] | null>(null)
+  const [checking, setChecking] = useState(false)
+  const inputViewRef = useRef<EditorView | null>(null)
   const workerRef = useRef<Worker | null>(null)
   const requestIdRef = useRef(0)
   const workerUrlRef = useRef<string>("")
@@ -354,7 +371,7 @@ export default function App() {
         outputHash: null,
       })
       setOutput("")
-      setLogs([...result.logs, { level: "error", message: result.error }])
+      setLogs([...result.logs, { level: "error", message: result.error }, ...explainError(options.source, result.error)])
       toast.error("Obfuscation failed")
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
@@ -364,6 +381,51 @@ export default function App() {
     } finally {
       setActiveJob("idle")
     }
+  }
+
+  function explainError(scriptSource: string, error: string): PrometheusLog[] {
+    const problem = parserProblem(scriptSource, error)
+    if (!problem) return []
+    const card = cardFor(problem)
+    const { line } = lineAndColumn(scriptSource, problem.from)
+    return [{ level: "info", message: `Line ${line}: ${card.title}. ${card.meaning} Fix: ${card.fix}` }]
+  }
+
+  function changeExecutor(choice: ExecutorChoice) {
+    setExecutor(choice)
+    saveExecutorChoice(choice)
+  }
+
+  function goToProblem(problem: Problem) {
+    setGuardProblems(null)
+    const view = inputViewRef.current
+    if (!view) return
+    const from = Math.min(problem.from, view.state.doc.length)
+    const to = Math.min(problem.to, view.state.doc.length)
+    view.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true })
+    view.focus()
+  }
+
+  /** The Obfuscate button: checks the script first and stops on errors. */
+  async function checkThenObfuscate() {
+    if (isBusy || checking) {
+      return
+    }
+    setChecking(true)
+    let errors: Problem[] = []
+    try {
+      const problems = await collectProblems(source, { executor, version: luaVersion, check: checkSyntaxInWorker })
+      errors = problems.filter((problem) => problem.severity === "error")
+    } catch {
+      // If the check itself fails, don't block obfuscation.
+    } finally {
+      setChecking(false)
+    }
+    if (errors.length > 0) {
+      setGuardProblems(errors)
+      return
+    }
+    void obfuscate()
   }
 
   async function shareLink() {
@@ -533,8 +595,8 @@ export default function App() {
                 Docs
                 <BookText className="size-3.5" />
               </a>
-              <Button onClick={isObfuscating ? stopCurrentJob : () => void obfuscate()} disabled={isBusy && !isObfuscating} className="min-w-32">
-                {isObfuscating ? <Loader2 className="animate-spin" /> : <Play />}
+              <Button onClick={isObfuscating ? stopCurrentJob : () => void checkThenObfuscate()} disabled={(isBusy && !isObfuscating) || checking} className="min-w-32">
+                {isObfuscating || checking ? <Loader2 className="animate-spin" /> : <Play />}
                 {isObfuscating ? "Stop" : "Obfuscate"}
               </Button>
             </div>
@@ -542,7 +604,7 @@ export default function App() {
         </header>
 
         <section className="border-b bg-background">
-          <div className="mx-auto grid w-full max-w-[1600px] gap-3 px-4 py-3 md:grid-cols-2 xl:grid-cols-[180px_160px_150px_210px_auto] xl:items-end">
+          <div className="mx-auto grid w-full max-w-[1600px] gap-3 px-4 py-3 md:grid-cols-2 xl:grid-cols-[180px_160px_170px_150px_210px_auto] xl:items-end">
             <div className="space-y-1.5">
               <Label>Preset</Label>
               <Select value={preset} onValueChange={(value) => setPreset(value as PresetName)}>
@@ -568,6 +630,21 @@ export default function App() {
                   {LUA_VERSIONS.map((item) => (
                     <SelectItem key={item} value={item}>
                       {item}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Executor</Label>
+              <Select value={executor} onValueChange={(value) => changeExecutor(value as ExecutorChoice)}>
+                <SelectTrigger aria-label="Executor" title="Which executor's functions autocomplete offers and checks">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {(Object.keys(EXECUTOR_LABELS) as ExecutorChoice[]).map((item) => (
+                    <SelectItem key={item} value={item}>
+                      {EXECUTOR_LABELS[item]}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -627,7 +704,7 @@ export default function App() {
               </Tooltip>
             </div>
             {preset === "Strong" ? (
-              <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs leading-snug text-amber-900 md:col-span-2 xl:col-span-5 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
+              <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs leading-snug text-amber-900 md:col-span-2 xl:col-span-6 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
                 <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
                 <p>
                   Strong is the slowest preset. The Run buttons here use Lua 5.4, so Strong (and most Luau output) will not run on this page. Test it in Roblox or your executor instead.
@@ -645,6 +722,12 @@ export default function App() {
             className="h-[55vh] min-h-[260px] xl:h-auto xl:min-h-0"
             copyable
             copyLabel="Copy source"
+            smart
+            executor={executor}
+            target={luaVersion}
+            onViewReady={(view) => {
+              inputViewRef.current = view
+            }}
             actionButton={{
               label: isRunningInput ? "Stop" : "Run",
               icon: isRunningInput ? <Square /> : <Play />,
@@ -701,6 +784,16 @@ export default function App() {
         </section>
       </main>
       <GistDialog open={gistOpen} onOpenChange={setGistOpen} output={output} />
+      <ObfuscateGuard
+        problems={guardProblems}
+        source={source}
+        onClose={() => setGuardProblems(null)}
+        onGoTo={goToProblem}
+        onObfuscateAnyway={() => {
+          setGuardProblems(null)
+          void obfuscate()
+        }}
+      />
       <Toaster />
     </TooltipProvider>
   )

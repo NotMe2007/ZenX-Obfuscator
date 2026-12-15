@@ -4,7 +4,7 @@ import luaSources from "virtual:prometheus-lua"
 import type { PrometheusLog, PrometheusOptions, PrometheusResult } from "@/lib/prometheusTypes"
 import { toLuaLongString } from "./luaString"
 
-type LuaFactoryConstructor = new (
+export type LuaFactoryConstructor = new (
   customWasmUri?: string,
   environmentVariables?: Record<string, string>,
 ) => {
@@ -16,7 +16,7 @@ type LuaFactoryConstructor = new (
 
 let luaFactoryCtorPromise: Promise<LuaFactoryConstructor> | null = null
 
-function resolveWasmUri(wasmUrl: string): string {
+export function resolveWasmUri(wasmUrl: string): string {
   if (typeof process !== "undefined" && process.versions?.node) {
     // Vite 7 exposed `/@fs/<abs>` in dev/test; Vite 8 exposes the raw absolute
     // path (which on Windows starts with a `/` before the drive letter, e.g.
@@ -40,7 +40,7 @@ function resolveWasmUri(wasmUrl: string): string {
   return wasmUrl
 }
 
-async function getLuaFactoryConstructor(): Promise<LuaFactoryConstructor> {
+export async function getLuaFactoryConstructor(): Promise<LuaFactoryConstructor> {
   if (luaFactoryCtorPromise) {
     return luaFactoryCtorPromise
   }
@@ -61,7 +61,7 @@ async function getLuaFactoryConstructor(): Promise<LuaFactoryConstructor> {
   return luaFactoryCtorPromise
 }
 
-const bootstrapLua = Object.entries(luaSources)
+export const bootstrapLua = Object.entries(luaSources)
   .map(([name, source]) => {
     const chunkName = `@/src/${name.split(".").join("/")}.lua`
     return `
