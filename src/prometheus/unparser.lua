@@ -19,6 +19,7 @@ local util = require("prometheus.util");
 local logger = require("logger");
 local Source = require("prometheus.source");
 local SourceMapWriter = require("prometheus.sourcemapwriter");
+local Progress = require("prometheus.progress");
 
 local lookupify = util.lookupify;
 local LuaVersion = Enums.LuaVersion;
@@ -197,6 +198,7 @@ function Unparser:unparseBlock(block, tabbing)
 end
 
 function Unparser:unparseStatement(statement, tabbing)
+	Progress.tick();
 	tabbing = tabbing and tabbing + 1 or 0;
 	local parts = {};
 	local function push(...) -- Helper to add multiple strings efficiently

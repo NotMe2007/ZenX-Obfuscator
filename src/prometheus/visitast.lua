@@ -8,6 +8,7 @@ local unpack = unpack or table.unpack -- Lua 5.2+ (the web page runs 5.4) has on
 
 local Ast = require("prometheus.ast");
 local util = require("prometheus.util");
+local Progress = require("prometheus.progress");
 
 local AstKind = Ast.AstKind;
 local lookupify = util.lookupify;
@@ -94,6 +95,7 @@ function visitBlock(block, previsit, postvisit, data, isFunctionBlock)
 end
 
 function visitStatement(statement, previsit, postvisit, data)
+	Progress.tick();
 	statement.isStatement = true;
 	if(type(previsit) == "function") then
 		local node, skip = previsit(statement, data);

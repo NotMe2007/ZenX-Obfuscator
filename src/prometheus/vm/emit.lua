@@ -8,6 +8,7 @@ local Source = require('prometheus.source')
 local opcodes = require('prometheus.vm.opcodes')
 local Ast = require('prometheus.ast')
 local visitAst = require('prometheus.visitast')
+local Progress = require('prometheus.progress')
 local Emit = {}
 
 -- Collect optional opcodes (such as LuaU floor division) used anywhere in the prototype tree.
@@ -33,9 +34,11 @@ end
 
 -- options: VM layout options (see vm/layout.lua), from the Vmify step settings.
 function Emit.ast(proto, options)
+    Progress.detail('packing VM data')
     local source = Emit.source(proto, nil, options)
     -- The runtime is plain Lua 5.1 unless the script used LuaU floor division.
     local version = usedOptional(proto).IDIV and Enums.LuaVersion.LuaU or Enums.LuaVersion.Lua51
+    Progress.detail('loading the VM')
     local ast = Parser:new({LuaVersion = version}):parse(source, Source.internal('VM', source))
     -- The runtime only loops over real iterator functions
     visitAst(ast, function(node)

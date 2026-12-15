@@ -4,6 +4,7 @@ local Ast = require('prometheus.ast')
 local Unparser = require('prometheus.unparser')
 local Enums = require('prometheus.enums')
 local shuffle = require('prometheus.util').shuffle
+local Progress = require('prometheus.progress')
 local Data = {}
 
 -- Tamper lock: every whole number in the data (table ids, keys, opcodes,
@@ -299,6 +300,7 @@ function Data.encode(proto, layout, format)
     local function prototype(value)
         local result, code, children = {}, {}, {}
         for i, instruction in ipairs(value.code) do
+            Progress.tick()
             code[i] = layout:encode(instruction, i)
         end
         for i, child in ipairs(value.children) do children[i] = prototype(child) end
@@ -313,6 +315,7 @@ function Data.encode(proto, layout, format)
     local tables, indices, keys = {}, {}, {}
     local function collect(value)
         if indices[value] then return end
+        Progress.tick()
         tables[#tables + 1] = value
         indices[value] = #tables
         local sorted = {}
@@ -385,7 +388,8 @@ function Data.encode(proto, layout, format)
     local order = {}
     for i = 1, #tables do order[i] = i end
     shuffle(order)
-    for _, index in ipairs(order) do
+    for position, index in ipairs(order) do
+        Progress.tick(position, #order)
         local value = tables[index]
         local id = lockBig(ids[index])
         digits(id + LOCK_HALF)

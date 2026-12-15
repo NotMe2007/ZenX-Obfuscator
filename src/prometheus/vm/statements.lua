@@ -1,4 +1,5 @@
 local Ast = require("prometheus.ast")
+local Progress = require("prometheus.progress")
 local K = Ast.AstKind
 
 local function emitList(self, expressions, count)
@@ -30,7 +31,10 @@ return function(Compiler)
 	function Compiler:block(block, doCleanup)
 		local scope = block.scope
 		table.insert(self.scopeStack, scope)
-		for _, statement in ipairs(block.statements) do self:statement(statement) end
+		for _, statement in ipairs(block.statements) do
+			Progress.tick()
+			self:statement(statement)
+		end
 		if doCleanup ~= false then self:cleanup(scope) end
 		self.scopeStack[#self.scopeStack] = nil
 	end

@@ -19,6 +19,7 @@ local Ast = require("prometheus.ast");
 local analyzeBindings = require("prometheus.bindinganalysis");
 local logger = require("logger");
 local Source = require("prometheus.source");
+local Progress = require("prometheus.progress");
 
 local AstKind = Ast.AstKind;
 
@@ -539,6 +540,7 @@ function Parser:block(parentScope, currentLoop, scope)
 end
 
 function Parser:statement(scope, currentLoop)
+	Progress.tick();
 	-- Skip all semicolons before next real statement
 	-- NOP statements are therefore ignored
 	while(consume(self, TokenKind.Symbol, ";")) do

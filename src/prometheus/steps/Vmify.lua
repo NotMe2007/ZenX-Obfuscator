@@ -3,6 +3,7 @@ local Step = require('prometheus.step')
 local Compiler = require('prometheus.vm.compiler')
 local Emit = require('prometheus.vm.emit')
 local generalIteration = require('prometheus.generaliter')
+local Progress = require('prometheus.progress')
 
 local Vmify = Step:extend()
 Vmify.Name = 'Vmify'
@@ -22,6 +23,7 @@ function Vmify:init() end
 
 function Vmify:apply(ast, pipeline)
     generalIteration(ast, pipeline)
+    Progress.detail('compiling to VM code')
     return Emit.ast(Compiler:compile(ast), {
         aliases = self.Aliases, decoys = self.Decoys, mask = self.MaskOpcodes,
     })

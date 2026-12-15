@@ -13,6 +13,7 @@ local renameVariables = require("prometheus.names");
 local Unparser = require("prometheus.unparser");
 local logger = require("logger");
 local Source = require("prometheus.source");
+local Progress = require("prometheus.progress");
 
 local NameGenerators = require("prometheus.namegenerators");
 
@@ -241,7 +242,13 @@ function Pipeline:apply(code, filename)
 	local parserStartTime = gettime();
 
 	local sourceLen = string.len(code);
+	Progress.stage("Parsing");
 	local ast = self.parser:parse(code, filename);
+	-- Empty, whitespace or comments only: there is nothing to protect
+	local hasCode = #ast.body.statements > 0;
+	if not hasCode then
+		logger:warn("The source has no runnable code (it is empty, or only comments or types), so the output is only the obfuscator's own wrapper.");
+	end
 
 	local parserTimeDiff = gettime() - parserStartTime;
 	logger:info(string.format("Parsing Done in %.2f seconds", parserTimeDiff));
@@ -250,6 +257,7 @@ function Pipeline:apply(code, filename)
 	for i, step in ipairs(self.steps) do
 		local stepStartTime = gettime();
 		logger:info(string.format("Applying Step \"%s\" ...", step.Name or "Unnamed"));
+		Progress.stage(string.format("Step \"%s\"", step.Name or "Unnamed"));
 		local newAst = step:apply(ast, self);
 		if type(newAst) == "table" then
 			ast = newAst;
@@ -260,15 +268,23 @@ function Pipeline:apply(code, filename)
 	end
 
 	-- Rename Variables Step
+	Progress.stage("Renaming Variables");
 	self:renameVariables(ast);
 
 	local map;
+	Progress.stage("Code Generation");
 	code, map = self:unparse(ast);
+	Progress.finish();
 
 	local timeDiff = gettime() - startTime;
 	logger:info(string.format("Obfuscation Done in %.2f seconds", timeDiff));
 
-	logger:info(string.format("Generated Code size is %.2f%% of the Source Code size", (string.len(code) / sourceLen)*100))
+	-- A ratio against an empty (inf%) or comment-only source means nothing
+	if hasCode and sourceLen > 0 then
+		logger:info(string.format("Generated Code size is %.2f%% of the Source Code size", (string.len(code) / sourceLen)*100))
+	else
+		logger:info(string.format("Generated Code size is %d bytes (the source has no code)", string.len(code)))
+	end
 
 	return code, map;
 end

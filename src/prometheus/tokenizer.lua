@@ -7,6 +7,7 @@
 local Enums = require("prometheus.enums");
 local util = require("prometheus.util");
 local logger = require("logger");
+local Progress = require("prometheus.progress");
 local config = require("config");
 
 local LuaVersion = Enums.LuaVersion;
@@ -15,6 +16,14 @@ local unlookupify = util.unlookupify;
 local escape = util.escape;
 local chararray = util.chararray;
 local keys = util.keys;
+
+-- Anchored patterns for a run of characters that a quoted string copies as is
+-- (anything but its own quote, a backslash or a line break)
+local PLAIN_STRING_RUN = {
+	['"'] = '^[^"\\\n]+',
+	["'"] = "^[^'\\\n]+",
+};
+
 local Tokenizer = {};
 
 Tokenizer.EOF_CHAR = "<EOF>";
@@ -420,8 +429,20 @@ function Tokenizer:singleLineString()
 	local startPos = self.index;
 	local startChar = expect(self, self.StringStartLookup);
 	local buffer = {};
+	local plainRun = PLAIN_STRING_RUN[startChar];
 
 	while (not is(self, startChar)) do
+		-- Copy a run of plain characters at once: char by char, the packed VM
+		-- data string of a big script takes seconds
+		local run = plainRun and self.source:match(plainRun, self.index + 1);
+		if run then
+			buffer[#buffer + 1] = run;
+			self.index = self.index + #run;
+			if is(self, startChar) then
+				break;
+			end
+		end
+
 		local char = get(self);
 
 		-- Single Line String may not contain Linebreaks except when they are escaped by \
@@ -596,6 +617,7 @@ end
 
 -- get the Next token
 function Tokenizer:next()
+	Progress.tick();
 	-- Skip All Whitespace before the token
 	self:skipWhitespaceAndComments();
 

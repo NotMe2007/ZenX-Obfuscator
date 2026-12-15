@@ -20,8 +20,13 @@ local function unlookupify(tb)
 	return tb2;
 end
 
+-- Every byte except printable ASCII (32-126) without " ' and \.
+-- Written as the printable ranges that stay as they are: ] first, so it does
+-- not end the set. Matching only these keeps big strings fast.
+local NEEDS_ESCAPE = "[^]-~ -!#-&(-[]";
+
 local function escape(str)
-	return str:gsub(".", function(char)
+	return str:gsub(NEEDS_ESCAPE, function(char)
 		local byte = string.byte(char)
 		if byte >= 32 and byte <= 126 and char ~= "\\" and char ~= "\"" and char ~= "\'" then
 			return char
