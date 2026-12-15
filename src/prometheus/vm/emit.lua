@@ -33,8 +33,8 @@ function Emit.source(proto, layout, options)
     layout = layout or Layout.new(usedOptional(proto), options, fused)
     -- The data format (digit base, hash constants, tag codes) changes per build.
     local format = Data.newFormat()
-    local data, tables, root, seal = Data.encode(proto, layout, format)
-    local initializer = string.format('rebuild(%s,%d,%d,%d)', data, tables, root, seal)
+    local data, seal = Data.encode(proto, layout, format)
+    local initializer = string.format('rebuild(%s,%d)', data, seal)
     local source, count = Runtime.build(layout):gsub('__PROTOTYPES__', function() return initializer end)
     assert(count == 1, 'Runtime template must contain one prototype marker')
     return Data.rebuildSource(format) .. source
@@ -59,9 +59,15 @@ function Emit.ast(proto, options)
     ast.vmRuntime = invocation.base
     -- Only the large shard literal stays native. Cff protects the reconstruction call/helper.
     ast.vmData = invocation.args[1].args[1]
-    -- {data, strings, numbers, alphabet}: mark the packed data string so string
-    -- steps leave it alone (the string list is still encrypted).
-    ast.vmData.entries[1].value.zenxPacked = true
+    -- {alphabet, shared, chunk1, ...}: mark each chunk's digit string so
+    -- string steps leave it alone (the string lists are still encrypted, and
+    -- a chunk's strings are only decrypted when its function first runs).
+    for i = 3, #ast.vmData.entries do
+        local chunk = ast.vmData.entries[i].value
+        assert(chunk.kind == Ast.AstKind.FunctionLiteralExpression, 'VM chunk must be a function')
+        local result = chunk.body.statements[1].args[1]
+        result.entries[1].value.zenxPacked = true
+    end
     return ast
 end
 

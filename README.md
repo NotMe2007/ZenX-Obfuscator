@@ -133,7 +133,7 @@ Every preset is tested on real Luau (the language Roblox uses) with Roblox-style
 
 ### Tamper lock (RobloxVM, Medium, Strong)
 
-The protected code checks itself when it starts. If someone edits it, or cuts out a piece (like a key check), the script refuses to run instead of running without that piece. The check is not a single `if` that can be deleted: the whole program only decodes correctly when nothing was changed.
+The protected code checks itself: the main part when it starts, and every function the first time it runs. If someone edits it, or cuts out a piece (like a key check), the script stops instead of running without that piece, even if the damaged function was called inside a `pcall`. The check is not a single `if` that can be deleted: each part of the program only decodes correctly when nothing in it was changed.
 
 ---
 
@@ -185,7 +185,7 @@ Full docs for every step and setting are in [`doc/`](doc/README.md).
 
 **The obfuscated script errors in Roblox**: try the **Roblox** preset first. If only a heavier preset breaks, please open an issue (see below) with the error, that's a bug we want to fix.
 
-**A RobloxVM/Medium/Strong script errors right at the start** (like `attempt to index nil` or `attempt to compare nil with number`): the protected code was changed after obfuscating (the tamper lock stopped it). Use the original output file again, and make sure nothing (like an editor or a paste site) changed it.
+**A RobloxVM/Medium/Strong script errors right at the start or says `VM data damaged`** (or something like `attempt to index nil` or `attempt to compare nil with number`): the protected code was changed after obfuscating (the tamper lock stopped it). Use the original output file again, and make sure nothing (like an editor or a paste site) changed it.
 
 **My problem isn't here**: open an [issue](https://github.com/NotMe2007/ZenX-Obfuscator/issues) and include your script (or a small piece that shows the problem), the preset you used, and the full error text. Please report problems with this fork **here**, not to the original Prometheus project.
 

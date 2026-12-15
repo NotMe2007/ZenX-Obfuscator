@@ -1,7 +1,8 @@
 -- Choose instruction encoding and metadata keys per VM. Compiler IR stays semantic.
 local opcodes = require('prometheus.vm.opcodes')
 local shuffle = require('prometheus.util').shuffle
-local fields = {'code', 'constants', 'captures', 'params', 'vararg', 'maxRegister', 'children'}
+-- chunk and seal: a function's stub until its chunk is unpacked (vm/data.lua).
+local fields = {'code', 'constants', 'captures', 'params', 'vararg', 'maxRegister', 'children', 'chunk', 'seal'}
 local Layout = {}
 Layout.__index = Layout
 

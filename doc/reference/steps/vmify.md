@@ -11,15 +11,22 @@ and its child prototypes. For the same input, configuration, and Lua runtime,
 a fixed pipeline seed reproduces the layout.
 
 Prototype fields use per-emission numeric keys; Vmify introduces no fixed
-string keys for its internal tables. All prototype data (instructions,
-constants, child prototypes) is packed into one string of digits with a
-shuffled alphabet, and the format (digit base, hash constants, which number
-means which kind of value) and the order of the runtime code change per build.
-A generated decoder rebuilds ordinary tables once at startup, leaving direct
-lookups during VM execution. With `AntiTamper`, the data only decodes
-correctly when the output was not edited (the tamper lock). In Medium, Cff
-flattens the code around the VM but keeps the decoder native, so big scripts
-start fast. Source-program strings and keys retain their normal semantics.
+string keys for its internal tables. Every function's data (instructions,
+constants) is its own chunk: a string of digits with a shuffled alphabet plus
+the function's own strings, and the format (digit base, hash constants, which
+number means which kind of value) and the order of the runtime code change per
+build. Only the main function is unpacked at start. Every other function is
+unpacked, and its strings decrypted, the first time it is called, so a memory
+dump only finds the functions that already ran and big scripts start much
+faster. Strings that two or more functions use are kept in one shared list.
+
+Each chunk only unpacks correctly when it was not edited (the tamper lock).
+The key of a function's chunk is locked inside the chunk of the function that
+creates it, so the lock is a chain from the main function down. A damaged
+chunk empties every table the VM unpacked so far, so the whole script stops
+even if the call was inside a `pcall`. In Medium, Cff flattens the code around
+the VM but keeps the decoder native. Source-program strings and keys retain
+their normal semantics.
 
 ## Settings
 

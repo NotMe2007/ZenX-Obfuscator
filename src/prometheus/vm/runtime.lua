@@ -41,7 +41,14 @@ local function loop(P, U, Env, R, V)
     end
 end
 
+-- Unpacks a function's chunk into its stub (vm/data.lua) on the first call.
+local loadChunk = prototypes[2]
+
 local function start(P, U, Env, ...)
+    if P[__FIELD_chunk__] then
+        loadChunk(P[__FIELD_chunk__], P[__FIELD_seal__] + 536870912, P)
+        P[__FIELD_chunk__], P[__FIELD_seal__] = nil, nil
+    end
     local R
     local params = P[__FIELD_params__]
     local V

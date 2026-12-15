@@ -49,17 +49,26 @@ local function hashValue(hash, value, mul)
     return hash
 end
 
--- Packed data (ZenX): the tables are written as one string of digits (about
--- a quarter of the old size), next to a list of the strings, a list of the
--- other numbers and the digit alphabet, which is shuffled per build:
---   rebuild({data, strings, numbers, alphabet}, count, root, seal)
--- The data is, per table (tables in random order): its locked id, its entry
--- count, then each entry (in random order) as key and value. A key or value is
--- one number whose remainder mod 7 says what it is: a small whole number
--- locked mod 2^13, a whole number locked mod 2^30, a locked table id, an index
--- into strings, an index into numbers, true or false. Digits are
--- little-endian; the second half of the alphabet marks "more digits follow".
--- Every stored value goes into the tamper hash, in the order it is read.
+-- Packed data (ZenX): every function is its own chunk, unpacked the first
+-- time the function is called (staged unpacking), so a memory dump only finds
+-- the functions that already ran, and big scripts start faster:
+--   rebuild({alphabet, shared, chunk1, chunk2, ...}, seal)
+-- alphabet is the digit alphabet, shuffled per build. shared lists the strings
+-- two or more functions use. Each chunk is a function (its strings are only
+-- decrypted when it runs) returning {data, strings, numbers, count, root}.
+-- Chunk 1 is the main function. A function's closures point at a stub that
+-- holds its captures, its chunk number and its chunk's seal; the runtime
+-- unpacks the chunk into the stub on the first call.
+-- A chunk's data is, per table (tables in random order): its locked id, its
+-- entry count, then each entry (in random order) as key and value. A key or
+-- value is one number whose remainder mod 7 says what it is: a small whole
+-- number locked mod 2^13, a whole number locked mod 2^30, a locked table id,
+-- an index into strings (past the chunk's own strings: into shared), an index
+-- into numbers, true or false. Digits are little-endian; the second half of
+-- the alphabet marks "more digits follow". Every stored value goes into the
+-- chunk's tamper hash, in the order it is read. A chunk's key comes from its
+-- hash and its seal, and the seal of a function's chunk is locked inside the
+-- chunk of the function that makes its closures, so the lock is a chain.
 --
 -- The format changes per build (Data.newFormat): the digit base, the hash's
 -- start value and multiplier, which remainder means which kind of value, and
@@ -92,73 +101,106 @@ function Data.newFormat()
 end
 
 local rebuildTemplate = [=[
-local rebuild = function(packed, count, root, seal)
-    local data, strings, numbers, alphabet = packed[1], packed[2], packed[3], packed[4]
+local rebuild = function(packed, seal)
+    local alphabet, shared = packed[1], packed[2]
     local nativeType, nativeByte, nativeFloor = type, string.byte, math.floor
+    local nativePcall, nativeError = pcall, error
     local digits = {}
     for i = 1, #alphabet do digits[nativeByte(alphabet, i)] = i - 1 end
-    -- Turn the digit string into numbers once (one loop, no calls per digit).
-    local raw, size, value, scale = {}, 0, 0, 1
-    for i = 1, #data do
-        local digit = digits[nativeByte(data, i)]
-        if digit < __BASE__ then
-            size = size + 1
-            raw[size] = value + digit * scale
-            value, scale = 0, 1
-        else
-            value = value + (digit - __BASE__) * scale
-            scale = scale * __BASE__
+    -- Every table rebuild made: a damaged chunk empties them all, so the
+    -- whole VM stops, not only the function (whose error a pcall could catch).
+    local built = {}
+    local load, unpackChunk
+    -- Unpack chunk number index (into target, the function's stub, if given).
+    -- Any failure (a damaged chunk can also fail while it is read) empties
+    -- every table rebuild made.
+    load = function(index, seal, target)
+        local ok, result = nativePcall(unpackChunk, index, seal, target)
+        if ok and result then return result end
+        for i = 1, #built do
+            local made = built[i]
+            for field in next, made do made[field] = nil end
         end
+        nativeError("VM data damaged", 0)
     end
-    local hash = __SEED__
-    local function mix(value)
-        local kind = nativeType(value)
-        __MIX__
-    end
-    -- Hash every stored value in order, keeping the typed values for the build.
-    local values, tags, position = {}, {}, 1
-    while position <= size do
-        local id = raw[position] - 536870912
-        local entries = raw[position + 1]
-        mix(id)
-        mix(entries)
-        values[position] = id
-        position = position + 2
-        for _ = 1, entries + entries do
-            local stored = raw[position]
-            local tag = stored % 7
-            local payload = nativeFloor((stored - tag) / 7)
-            local item
-            __TYPED__
-            mix(item)
-            values[position], tags[position] = item, tag
-            position = position + 1
+    unpackChunk = function(index, seal, target)
+        local chunk = packed[index + 2]()
+        packed[index + 2] = nil
+        local data, strings, numbers, count, root = chunk[1], chunk[2], chunk[3], chunk[4], chunk[5]
+        local own = #strings
+        -- Turn the digit string into numbers once (one loop, no calls per digit).
+        local raw, size, value, scale = {}, 0, 0, 1
+        for i = 1, #data do
+            local digit = digits[nativeByte(data, i)]
+            if digit < __BASE__ then
+                size = size + 1
+                raw[size] = value + digit * scale
+                value, scale = 0, 1
+            else
+                value = value + (digit - __BASE__) * scale
+                scale = scale * __BASE__
+            end
         end
-    end
-    local key = (seal + hash) % 1073741824
-    local small = key % 8192
-    local function open(value, tag)
-        __OPEN__
-        return value
-    end
-    local tables = {}
-    for i = 1, count do tables[i] = {} end
-    position = 1
-    while position <= size do
-        local target = tables[open(values[position], __T_INT__)]
-        local entries = raw[position + 1]
-        position = position + 2
-        for _ = 1, entries do
-            local field = open(values[position], tags[position])
-            local tag = tags[position + 1]
-            local value = open(values[position + 1], tag)
-            if tag == __T_REF__ then value = tables[value] end
-            target[field] = value
+        local hash = __SEED__
+        local function mix(value)
+            local kind = nativeType(value)
+            __MIX__
+        end
+        -- Hash every stored value in order, keeping the typed values for the build.
+        local values, tags, position = {}, {}, 1
+        while position <= size do
+            local id = raw[position] - 536870912
+            local entries = raw[position + 1]
+            mix(id)
+            mix(entries)
+            values[position] = id
             position = position + 2
+            for _ = 1, entries + entries do
+                local stored = raw[position]
+                local tag = stored % 7
+                local payload = nativeFloor((stored - tag) / 7)
+                local item
+                __TYPED__
+                mix(item)
+                values[position], tags[position] = item, tag
+                position = position + 1
+            end
         end
+        local key = (seal + hash) % 1073741824
+        local small = key % 8192
+        local function open(value, tag)
+            __OPEN__
+            return value
+        end
+        local tables = {}
+        for i = 1, count do
+            local made = {}
+            tables[i] = made
+            built[#built + 1] = made
+        end
+        if target then tables[root] = target end
+        position = 1
+        while position <= size do
+            local target = tables[open(values[position], __T_INT__)]
+            -- With a wrong key (any change to the chunk or its seal) the ids
+            -- come out as random numbers, nearly never a real table.
+            if not target then return nil end
+            local entries = raw[position + 1]
+            position = position + 2
+            for _ = 1, entries do
+                local field = open(values[position], tags[position])
+                local tag = tags[position + 1]
+                local value = open(values[position + 1], tag)
+                if tag == __T_REF__ then value = tables[value] end
+                target[field] = value
+                position = position + 2
+            end
+        end
+        return tables[root]
     end
-    packed[1], packed[2], packed[3], packed[4] = nil, nil, nil, nil
-    return tables[root]
+    local top = load(1, seal)
+    top[2] = load
+    return top
 end
 ]=]
 
@@ -187,7 +229,7 @@ function Data.rebuildSource(format)
     local typed = chain({
         {'tag == ' .. t.small, 'item = payload - 4096'},
         {'tag == ' .. t.int .. ' or tag == ' .. t.ref, 'item = payload - 536870912'},
-        {'tag == ' .. t.str, 'item = strings[payload]'},
+        {'tag == ' .. t.str, 'if payload > own then item = shared[payload - own] else item = strings[payload] end'},
         {'tag == ' .. t.num, 'item = numbers[payload]'},
         {'tag == ' .. t.yes, 'item = true'},
         {'tag == ' .. t.no, 'item = false'},
@@ -207,15 +249,17 @@ end
 -- The fixed-format decoder, for tests and callers without a format.
 Data.rebuild = Data.rebuildSource()
 
--- Host-side mirror of the decoding in rebuild(): the stored values, numbers
--- still locked. Returns a list of tables, each
+-- Host-side mirror of the decoding of one chunk in rebuild(): the stored
+-- values, numbers still locked. chunk is what a chunk function returns,
+-- {data, strings, numbers, count, root}; alphabet and shared come from the
+-- packed table. Returns a list of tables, each
 -- {id = stored id, entries = {{key, keyTag, value, valueTag}, ...}}.
-function Data.decode(packed, format)
+function Data.decodeChunk(chunk, alphabet, shared, format)
     format = format or Data.DEFAULT_FORMAT
     local base = format.base
     local kindOf = {}
     for kind, code in pairs(format.tags) do kindOf[code] = CANONICAL[kind] end
-    local data, strings, numbers, alphabet = packed[1], packed[2], packed[3], packed[4]
+    local data, strings, numbers = chunk[1], chunk[2], chunk[3]
     local digits = {}
     for i = 1, #alphabet do digits[alphabet:byte(i)] = i - 1 end
     local position = 1
@@ -236,7 +280,10 @@ function Data.decode(packed, format)
         local payload = math.floor((raw - code) / TAGS)
         if tag == 0 then return payload - SMALL_HALF, tag end
         if tag == 1 or tag == 2 then return payload - LOCK_HALF, tag end
-        if tag == 3 then return strings[payload], tag end
+        if tag == 3 then
+            if payload > #strings then return shared[payload - #strings], tag end
+            return strings[payload], tag
+        end
         if tag == 4 then return numbers[payload], tag end
         return tag == 5, tag
     end
@@ -266,11 +313,11 @@ local function hashTables(decoded, format)
     return hash
 end
 
--- Host-side mirror of the unlock in rebuild(), for tests and debugging:
+-- Host-side mirror of the unlock of one chunk, for tests and debugging:
 -- records {table id, key, value, isReference} with every number unlocked.
-function Data.unlock(packed, seal, format)
+function Data.unlockChunk(chunk, alphabet, shared, seal, format)
     format = format or Data.DEFAULT_FORMAT
-    local decoded = Data.decode(packed, format)
+    local decoded = Data.decodeChunk(chunk, alphabet, shared, format)
     local key = (seal + hashTables(decoded, format)) % LOCK_RANGE
     local small = key % SMALL_RANGE
     local function open(value, tag)
@@ -294,139 +341,211 @@ for byte = 33, 126 do
     if byte ~= 34 and byte ~= 39 and byte ~= 92 then alphabetChars[#alphabetChars + 1] = string.char(byte) end
 end
 
+-- Returns the packed data as Lua source and the main chunk's seal.
 function Data.encode(proto, layout, format)
     format = format or Data.DEFAULT_FORMAT
     local BASE, MUL, TAG = format.base, format.mul, format.tags
+    local fields = layout.fields
+    -- 1. The prototype tables, and every function in post-order (a function's
+    -- children before it: their seals go into its stubs).
+    local functions = {}
     local function prototype(value)
-        local result, code, children = {}, {}, {}
+        local result, code = {}, {}
         local mask = layout:functionMask()
         for i, instruction in ipairs(value.code) do
             Progress.tick()
             code[i] = layout:encode(instruction, i, mask)
         end
         if mask then
-            result[layout.fields.maskMul] = mask.mul
-            result[layout.fields.maskAdd] = mask.add
+            result[fields.maskMul] = mask.mul
+            result[fields.maskAdd] = mask.add
         end
-        for i, child in ipairs(value.children) do children[i] = prototype(child) end
-        result[layout.fields.code] = code
-        result[layout.fields.children] = children
+        result[fields.code] = code
         for _, name in ipairs({'constants', 'captures', 'params', 'vararg', 'maxRegister'}) do
-            result[layout.fields[name]] = value[name]
+            result[fields[name]] = value[name]
         end
-        return result
+        local info = {result = result, children = {}}
+        for i, child in ipairs(value.children) do info.children[i] = prototype(child) end
+        functions[#functions + 1] = info
+        return info
     end
-    local root = {prototype(proto)}
-    local tables, indices, keys = {}, {}, {}
-    local function collect(value)
-        if indices[value] then return end
-        Progress.tick()
-        tables[#tables + 1] = value
-        indices[value] = #tables
-        local sorted = {}
-        for key in pairs(value) do sorted[#sorted + 1] = key end
-        table.sort(sorted)
-        keys[value] = sorted
-        for _, key in ipairs(sorted) do
-            if type(value[key]) == 'table' then collect(value[key]) end
+    local main = prototype(proto)
+    -- 2. Chunk numbers: the main function is 1, the others in random order.
+    local numbersLeft = {}
+    for i = 2, #functions do numbersLeft[#numbersLeft + 1] = i end
+    shuffle(numbersLeft)
+    main.chunk = 1
+    for _, info in ipairs(functions) do
+        if info ~= main then info.chunk = table.remove(numbersLeft) end
+    end
+    -- 3. Strings that two or more functions use go to the shared list,
+    -- decrypted at start. The rest are only decrypted with their function.
+    local used = {}
+    for _, info in ipairs(functions) do
+        local seen = {}
+        for _, value in pairs(info.result[fields.constants] or {}) do
+            if type(value) == 'string' and not seen[value] then
+                seen[value] = true
+                used[value] = (used[value] or 0) + 1
+            end
         end
     end
-    collect(root)
-    local ids = {}
-    for i = 1, #tables do ids[i] = i end
-    shuffle(ids)
+    local shared, sharedIndex = {}, {}
+    for value, count in pairs(used) do
+        if count > 1 then shared[#shared + 1] = value end
+    end
+    table.sort(shared)
+    shuffle(shared)
+    for i, value in ipairs(shared) do sharedIndex[value] = i end
+
     local unparser = Unparser:new({LuaVersion = Enums.LuaVersion.Lua51})
-    local lockKey = math.random(0, LOCK_RANGE - 1)
-    local smallKey = lockKey % SMALL_RANGE
     local function literal(value)
         return unparser:unparseExpression(Ast.ConstantNode(value), 0)
     end
-
     local alphabet = table.concat(shuffle({unpack(alphabetChars)}), '', 1, 2 * BASE)
-    local strings, stringIndex, numbers = {}, {}, {}
-    local out = {}
-    local hash = format.seed
-    local function digits(value)
-        assert(value >= 0 and value % 1 == 0, 'VM data digits must be whole numbers')
-        while true do
-            local digit = value % BASE
-            value = (value - digit) / BASE
-            if value == 0 then
-                out[#out + 1] = alphabet:sub(digit + 1, digit + 1)
-                return
-            end
-            out[#out + 1] = alphabet:sub(BASE + digit + 1, BASE + digit + 1)
-        end
-    end
-    local function lockBig(value)
-        return (value + LOCK_HALF + lockKey) % LOCK_RANGE - LOCK_HALF
-    end
-    -- Write one key or value; hash what rebuild() will read back.
-    local function typed(value, reference)
-        local tag, payload, stored
-        if reference then
-            stored = lockBig(value)
-            tag, payload = TAG.ref, stored + LOCK_HALF
-        elseif type(value) == 'number' and lockable(value) and value >= -SMALL_HALF and value < SMALL_HALF then
-            stored = (value + SMALL_HALF + smallKey) % SMALL_RANGE - SMALL_HALF
-            tag, payload = TAG.small, stored + SMALL_HALF
-        elseif type(value) == 'number' and lockable(value) then
-            stored = lockBig(value)
-            tag, payload = TAG.int, stored + LOCK_HALF
-        elseif type(value) == 'string' then
-            if not stringIndex[value] then
-                strings[#strings + 1] = value
-                stringIndex[value] = #strings
-            end
-            stored, tag, payload = value, TAG.str, stringIndex[value]
-        elseif type(value) == 'number' then
-            numbers[#numbers + 1] = value
-            stored, tag, payload = value, TAG.num, #numbers
-        elseif type(value) == 'boolean' then
-            stored, tag, payload = value, value and TAG.yes or TAG.no, 0
-        else
-            error('Unsupported VM data value: ' .. type(value))
-        end
-        digits(payload * TAGS + tag)
-        hash = hashValue(hash, stored, MUL)
-    end
-    local order = {}
-    for i = 1, #tables do order[i] = i end
-    shuffle(order)
-    for position, index in ipairs(order) do
-        Progress.tick(position, #order)
-        local value = tables[index]
-        local id = lockBig(ids[index])
-        digits(id + LOCK_HALF)
-        hash = hashValue(hash, id, MUL)
-        -- Copy with a loop: unpack() stops at about 8000 items on Lua 5.1,
-        -- and a big function's code table has one key per VM instruction.
-        local fields = {}
-        for i, key in ipairs(keys[value]) do fields[i] = key end
-        shuffle(fields)
-        digits(#fields)
-        hash = hashValue(hash, #fields, MUL)
-        for _, key in ipairs(fields) do
-            local entry = value[key]
-            assert(type(key) ~= 'table', 'VM data keys cannot be tables')
-            typed(key, false)
-            if type(entry) == 'table' then
-                typed(ids[indices[entry]], true)
-            else
-                typed(entry, false)
-            end
-        end
-    end
-    local seal = (lockKey - hash) % LOCK_RANGE
-    local stringLiterals, numberLiterals = {}, {}
-    for i, value in ipairs(strings) do stringLiterals[i] = literal(value) end
-    for i, value in ipairs(numbers) do numberLiterals[i] = literal(value) end
-    local packed = '{' .. literal(table.concat(out)) .. ',{' .. table.concat(stringLiterals, ',')
-        .. '},{' .. table.concat(numberLiterals, ',') .. '},' .. literal(alphabet) .. '}'
-    -- A whole-number float in the script (like 2^3 = 8.0) makes the hash a float
+    -- A whole-number float in the script (like 2^3 = 8.0) makes a hash a float
     -- on a Lua 5.3+ host; hand back integers so the output doesn't say 123.0.
-    local whole = math.tointeger or function(value) return value end
-    return packed, #tables, whole(ids[indices[root]]), whole(seal)
+    local integer = math.tointeger or function(value) return value end
+
+    -- One chunk: the tables reachable from top, packed with their own lock key.
+    -- Returns the chunk function's source and the chunk's seal.
+    local function encodeChunk(top)
+        local tables, indices, keys = {}, {}, {}
+        local strings, stringIndex, numbers = {}, {}, {}
+        local function collect(value)
+            if indices[value] then return end
+            Progress.tick()
+            tables[#tables + 1] = value
+            indices[value] = #tables
+            local sorted = {}
+            for key in pairs(value) do sorted[#sorted + 1] = key end
+            table.sort(sorted)
+            keys[value] = sorted
+            local function note(item)
+                if type(item) == 'string' and not sharedIndex[item] and not stringIndex[item] then
+                    strings[#strings + 1] = item
+                    stringIndex[item] = #strings
+                end
+            end
+            for _, key in ipairs(sorted) do
+                local entry = value[key]
+                note(key)
+                if type(entry) == 'table' then collect(entry) else note(entry) end
+            end
+        end
+        collect(top)
+        local ids = {}
+        for i = 1, #tables do ids[i] = i end
+        shuffle(ids)
+        local lockKey = math.random(0, LOCK_RANGE - 1)
+        local smallKey = lockKey % SMALL_RANGE
+        local out = {}
+        local hash = format.seed
+        local function digits(value)
+            assert(value >= 0 and value % 1 == 0, 'VM data digits must be whole numbers')
+            while true do
+                local digit = value % BASE
+                value = (value - digit) / BASE
+                if value == 0 then
+                    out[#out + 1] = alphabet:sub(digit + 1, digit + 1)
+                    return
+                end
+                out[#out + 1] = alphabet:sub(BASE + digit + 1, BASE + digit + 1)
+            end
+        end
+        local function lockBig(value)
+            return (value + LOCK_HALF + lockKey) % LOCK_RANGE - LOCK_HALF
+        end
+        -- Write one key or value; hash what rebuild() will read back.
+        local function typed(value, reference)
+            local tag, payload, stored
+            if reference then
+                stored = lockBig(value)
+                tag, payload = TAG.ref, stored + LOCK_HALF
+            elseif type(value) == 'number' and lockable(value) and value >= -SMALL_HALF and value < SMALL_HALF then
+                stored = (value + SMALL_HALF + smallKey) % SMALL_RANGE - SMALL_HALF
+                tag, payload = TAG.small, stored + SMALL_HALF
+            elseif type(value) == 'number' and lockable(value) then
+                stored = lockBig(value)
+                tag, payload = TAG.int, stored + LOCK_HALF
+            elseif type(value) == 'string' then
+                stored, tag = value, TAG.str
+                payload = stringIndex[value] or #strings + assert(sharedIndex[value], 'VM string missing')
+            elseif type(value) == 'number' then
+                numbers[#numbers + 1] = value
+                stored, tag, payload = value, TAG.num, #numbers
+            elseif type(value) == 'boolean' then
+                stored, tag, payload = value, value and TAG.yes or TAG.no, 0
+            else
+                error('Unsupported VM data value: ' .. type(value))
+            end
+            digits(payload * TAGS + tag)
+            hash = hashValue(hash, stored, MUL)
+        end
+        local order = {}
+        for i = 1, #tables do order[i] = i end
+        shuffle(order)
+        for position, index in ipairs(order) do
+            Progress.tick(position, #order)
+            local value = tables[index]
+            local id = lockBig(ids[index])
+            digits(id + LOCK_HALF)
+            hash = hashValue(hash, id, MUL)
+            -- Copy with a loop: unpack() stops at about 8000 items on Lua 5.1,
+            -- and a big function's code table has one key per VM instruction.
+            local entries = {}
+            for i, key in ipairs(keys[value]) do entries[i] = key end
+            shuffle(entries)
+            digits(#entries)
+            hash = hashValue(hash, #entries, MUL)
+            for _, key in ipairs(entries) do
+                local entry = value[key]
+                assert(type(key) ~= 'table', 'VM data keys cannot be tables')
+                typed(key, false)
+                if type(entry) == 'table' then
+                    typed(ids[indices[entry]], true)
+                else
+                    typed(entry, false)
+                end
+            end
+        end
+        local seal = (lockKey - hash) % LOCK_RANGE
+        local stringLiterals, numberLiterals = {}, {}
+        for i, value in ipairs(strings) do stringLiterals[i] = literal(value) end
+        for i, value in ipairs(numbers) do numberLiterals[i] = literal(value) end
+        local source = 'function() return {' .. literal(table.concat(out)) .. ',{' .. table.concat(stringLiterals, ',')
+            .. '},{' .. table.concat(numberLiterals, ',') .. '},' .. tostring(integer(#tables)) .. ','
+            .. tostring(integer(ids[indices[top]])) .. '} end'
+        return source, integer(seal)
+    end
+
+    -- 4. Chunks, children first. A child's closures point at its stub: its
+    -- captures (needed to make the closure), its chunk number and its seal
+    -- (stored shifted, so it is locked like other whole numbers).
+    local chunks = {}
+    for _, info in ipairs(functions) do
+        local body = {}
+        for key, value in pairs(info.result) do body[key] = value end
+        if info ~= main then body[fields.captures] = nil end
+        local stubs = {}
+        for i, child in ipairs(info.children) do
+            stubs[i] = {
+                [fields.captures] = child.result[fields.captures],
+                [fields.chunk] = child.chunk,
+                [fields.seal] = child.seal - LOCK_HALF,
+            }
+        end
+        body[fields.children] = stubs
+        -- The main chunk's top table holds the main function at [1]; rebuild
+        -- puts the chunk loader at [2].
+        local top = info == main and {body} or body
+        chunks[info.chunk], info.seal = encodeChunk(top)
+    end
+    local sharedLiterals = {}
+    for i, value in ipairs(shared) do sharedLiterals[i] = literal(value) end
+    local packed = '{' .. literal(alphabet) .. ',{' .. table.concat(sharedLiterals, ',') .. '},'
+        .. table.concat(chunks, ',') .. '}'
+    return packed, main.seal
 end
 
 return Data

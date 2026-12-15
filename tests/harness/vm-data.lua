@@ -27,29 +27,36 @@ local source = 'local values={' .. table.concat(values, ',') .. [[}
     end
 ]]
 local proto = Compiler:compile(Parser:new({LuaVersion = 'Lua51'}):parse(source))
+local LOCK_HALF = 536870912
 local signatures = {}
 for _, seed in ipairs({1, 4, 17, 99}) do
     math.randomseed(seed)
     local layout = Layout.new()
     -- seed 1 uses the fixed format, the others a per-build one
     local format = seed ~= 1 and Data.newFormat() or nil
-    local encoded, count, rootId, seal = Data.encode(proto, layout, format)
+    local encoded, seal = Data.encode(proto, layout, format)
     signatures[encoded] = true
     math.randomseed(seed)
     local repeatedLayout = Layout.new()
     local repeated = Data.encode(proto, repeatedLayout, seed ~= 1 and Data.newFormat() or nil)
     assert(encoded == repeated, 'same seed must reproduce the packed data')
-    -- Numbers in the data are tamper locked: check the structure after unlocking
+    -- {alphabet, shared strings, one chunk function per VM function}
     local packed = assert(loadstring('return ' .. encoded))()
-    assert(type(packed[1]) == 'string' and type(packed[2]) == 'table' and type(packed[3]) == 'table'
-        and type(packed[4]) == 'string' and #packed[4] == 2 * (format or Data.DEFAULT_FORMAT).base,
-        'packed data must be {data, strings, numbers, alphabet}')
-    assert(not packed[1]:find('["\'\\]'), 'packed data must not need escaping')
-    local records = Data.unlock(packed, seal, format)
+    local base = (format or Data.DEFAULT_FORMAT).base
+    assert(type(packed[1]) == 'string' and #packed[1] == 2 * base and type(packed[2]) == 'table',
+        'packed data must start with the alphabet and the shared strings')
+    assert(#packed == 4 and type(packed[3]) == 'function' and type(packed[4]) == 'function',
+        'one chunk per function (main + the returned closure)')
+    local main = packed[3]()
+    assert(type(main[1]) == 'string' and type(main[2]) == 'table' and type(main[3]) == 'table'
+        and type(main[4]) == 'number' and type(main[5]) == 'number',
+        'a chunk must be {data, strings, numbers, count, root}')
+    assert(not main[1]:find('["\'\\]'), 'packed data must not need escaping')
+    local records = Data.unlockChunk(main, packed[1], packed[2], seal, format)
     local seen, ids = {}, {}
     for _, record in ipairs(records) do
         local destination, key = record[1], record[2]
-        assert(destination >= 1 and destination <= count and type(key) == 'number')
+        assert(destination >= 1 and destination <= main[4] and type(key) == 'number')
         seen[destination] = seen[destination] or {}
         assert(not seen[destination][key], 'table entries must be unique')
         seen[destination][key] = true
@@ -59,29 +66,66 @@ for _, seed in ipairs({1, 4, 17, 99}) do
     for i = 2, #ids do if ids[i] < ids[i - 1] then sorted = false end end
     assert(not sorted, 'tables must be stored in random order')
     local rebuild = assert(loadstring(Data.rebuildSource(format) .. 'return rebuild'))()
-    -- Any edit to the data must break reconstruction. Every case really
-    -- changes something (the checks below fail loudly instead of skipping).
-    assert(#packed[1] > 40 and #packed[2] > 0, 'test data must have digits and strings to tamper with')
-    local tamperCases = 0
-    for _, change in ipairs({
-        function(t) -- one digit swapped for a different digit
+    -- Any edit to a chunk must break its unpacking. Every case really changes
+    -- something (the checks below fail loudly instead of skipping).
+    assert(#main[1] > 40 and #main[2] > 0, 'test data must have digits and strings to tamper with')
+    local function tamperedWith(index, change)
+        local copy = assert(loadstring('return ' .. encoded))()
+        local original = copy[index]
+        local chunk = original()
+        local before = chunk[1] .. table.concat(chunk[2], '\0')
+        change(chunk, copy[1])
+        assert(chunk[1] .. table.concat(chunk[2], '\0') ~= before, 'tamper case changed nothing')
+        copy[index] = function() return chunk end
+        return copy
+    end
+    local changes = {
+        function(t, alphabet) -- one digit swapped for a different digit
             local old = t[1]:sub(11, 11)
-            local new = t[4]:sub(1, 1) == old and t[4]:sub(2, 2) or t[4]:sub(1, 1)
+            local new = alphabet:sub(1, 1) == old and alphabet:sub(2, 2) or alphabet:sub(1, 1)
             t[1] = t[1]:sub(1, 10) .. new .. t[1]:sub(12)
         end,
         function(t) t[1] = t[1]:sub(1, 20) .. t[1]:sub(28) end, -- digits cut out
         function(t) t[2][1] = t[2][1] .. 'x' end, -- a string edited
-    }) do
-        local tampered = assert(loadstring('return ' .. encoded))()
-        change(tampered)
-        assert(tampered[1] ~= packed[1] or tampered[2][1] ~= packed[2][1], 'tamper case changed nothing')
-        assert(not pcall(rebuild, tampered, count, rootId, seal), 'tampered data must not rebuild')
+    }
+    local tamperCases = 0
+    for _, change in ipairs(changes) do
+        assert(not pcall(rebuild, tamperedWith(3, change), seal), 'tampered main chunk must not unpack')
         tamperCases = tamperCases + 1
     end
-    assert(tamperCases == 3, 'every tamper case must run')
-    local root = rebuild(packed, count, rootId, seal)
-    assert(next(packed) == nil, 'reconstruction must release the packed data')
+    -- The closure's chunk: the main chunk still unpacks, the closure's does not.
+    local function stubOf(top)
+        local stub = top[1][layout.fields.children][1]
+        return stub, stub[layout.fields.chunk], stub[layout.fields.seal] + LOCK_HALF
+    end
+    for i = 1, 2 do
+        local top = rebuild(tamperedWith(4, changes[i]), seal)
+        local stub, chunk, childSeal = stubOf(top)
+        assert(chunk == 2, 'the closure is chunk 2')
+        local mainProto = top[1]
+        assert(not pcall(top[2], chunk, childSeal, stub), 'tampered closure chunk must not unpack')
+        -- The whole VM stops, even if the caller catches the error: every
+        -- table unpacked so far is emptied.
+        assert(next(top) == nil and next(mainProto) == nil and next(stub) == nil,
+            'a damaged chunk must empty the unpacked tables')
+        tamperCases = tamperCases + 1
+    end
+    -- A wrong seal for the closure (as if its stub was edited) breaks it too.
+    do
+        local top = rebuild(assert(loadstring('return ' .. encoded))(), seal)
+        local stub, chunk, childSeal = stubOf(top)
+        assert(not pcall(top[2], chunk, childSeal + 1, stub), 'a wrong seal must not unpack')
+        tamperCases = tamperCases + 1
+    end
+    assert(tamperCases == 6, 'every tamper case must run')
+    local top = rebuild(packed, seal)
+    assert(packed[3] == nil and packed[4] ~= nil, 'only the main chunk unpacks at start')
     local function check(actual, original)
+        -- A stub: unpack it like the runtime does on the first call.
+        if actual[layout.fields.chunk] then
+            top[2](actual[layout.fields.chunk], actual[layout.fields.seal] + LOCK_HALF, actual)
+            actual[layout.fields.chunk], actual[layout.fields.seal] = nil, nil
+        end
         local fieldCount = 0
         for key in pairs(actual) do
             assert(type(key) == 'number', 'prototype keys must not contain fixed strings')
@@ -100,7 +144,8 @@ for _, seed in ipairs({1, 4, 17, 99}) do
         assert(#children == #original.children)
         for i, child in ipairs(original.children) do check(children[i], child) end
     end
-    check(root[1], proto)
+    check(top[1], proto)
+    assert(packed[4] == nil, 'an unpacked chunk must be released')
 end
 local distinct = 0
 for _ in pairs(signatures) do distinct = distinct + 1 end
@@ -142,11 +187,14 @@ math.randomseed(87123)
 local emitted = Emit.source(proto)
 math.randomseed(87123)
 assert(emitted == Emit.source(proto), 'same seed must reproduce the VM source')
-local instrumented, replacements = emitted:gsub('local rebuild = function%(packed, count, root, seal%)',
-    'local reconstructionCount = 0\nlocal rebuild = function(packed, count, root, seal)\nreconstructionCount = reconstructionCount + 1')
+-- rebuild runs once, and each chunk is unpacked once (the main chunk at
+-- start, the closure's on its first call), however often the closure runs.
+local instrumented, replacements = emitted:gsub('local rebuild = function%(packed, seal%)',
+    'local reconstructionCount, chunkCount = 0, 0\nlocal rebuild = function(packed, seal)\nreconstructionCount = reconstructionCount + 1')
 assert(replacements == 1)
-instrumented = instrumented:gsub('return tables%[root%]',
-    'assert(reconstructionCount == 1); return tables[root]')
+instrumented, replacements = instrumented:gsub('return tables%[root%]',
+    'chunkCount = chunkCount + 1; assert(reconstructionCount == 1 and chunkCount <= 2); return tables[root]')
+assert(replacements == 1)
 local closure = assert(loadstring(instrumented))()
 local function pack(...) return {n = select('#', ...), ...} end
 for i = 1, 5 do
