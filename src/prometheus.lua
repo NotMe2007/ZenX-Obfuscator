@@ -19,23 +19,26 @@ if not pcall(function()
     return math.random(1, 2^40);
 end) then
     local oldMathRandom = math.random;
+    -- ZenX: two draws per number. On Windows, Lua 5.1's math.random() has only
+    -- 15 bits (MSVC rand), so a key like math.random(1, 2^24) could only be one
+    -- of 32768 values. The second draw fills in between them.
+    local function fraction()
+        return (oldMathRandom() + oldMathRandom() / 32768) % 1;
+    end
     math.random = function(a, b)
         if not a then
-            return oldMathRandom();
+            return fraction();
         end
         if not b then
             return math.random(1, a);
         end
+        -- Whole numbers, cut toward zero like Lua 5.1's own math.random.
+        a = a < 0 and math.ceil(a) or math.floor(a);
+        b = b < 0 and math.ceil(b) or math.floor(b);
         if a > b then
             a, b = b, a;
         end
-        local diff = b - a;
-        assert(diff >= 0);
-        if diff > 2 ^ 31 - 1 then
-            return math.floor(oldMathRandom() * diff + a);
-        else
-            return oldMathRandom(a, b);
-        end
+        return math.floor(fraction() * (b - a + 1)) + a;
     end
 end
 

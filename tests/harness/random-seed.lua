@@ -82,4 +82,32 @@ io.popen = savedPopen
 local resFallback = assert(loadstring(oFallback))()
 assert(resFallback == 30, "Fallback obfuscation must execute correctly")
 
+-- 5. ZenX: the seed source for Seed = 0, also with no io library at all
+-- (the clock + memory address fallback the Windows release uses).
+local Pipeline = require("prometheus.pipeline")
+local seeds = {}
+for i = 1, 5 do
+	local seed = Pipeline.systemSeed()
+	assert(seed >= 1 and seed < 2147483647 and seed % 1 == 0, "bad system seed " .. tostring(seed))
+	seeds[seed] = true
+end
+local distinct = 0
+for _ in pairs(seeds) do distinct = distinct + 1 end
+assert(distinct >= 4, "system seeds should differ between calls")
+local savedIo = io
+io = nil
+local ok, fallback = pcall(Pipeline.systemSeed)
+io = savedIo
+assert(ok and fallback >= 1 and fallback < 2147483647, "fallback seed failed: " .. tostring(fallback))
+
+-- 6. math.random keeps whole numbers in range, also for big and float bounds.
+for i = 1, 200 do
+	local big = math.random(1, 2^24)
+	assert(big >= 1 and big <= 2^24 and big % 1 == 0, "math.random(1, 2^24) out of range")
+	if _VERSION == "Lua 5.1" and not jit then -- the polyfill; LuaJIT and Lua 5.3+ have their own
+		local cut = math.random(1.9, 3.9)
+		assert(cut >= 1 and cut <= 3 and cut % 1 == 0, "math.random(1.9, 3.9) must cut toward zero")
+	end
+end
+
 print("Random seed and math.random regression checks passed")

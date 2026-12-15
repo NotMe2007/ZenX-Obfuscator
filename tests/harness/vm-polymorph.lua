@@ -13,7 +13,8 @@ for _, seed in ipairs({1, 4, 17, 99}) do
     local layout = Layout.new(nil, options)
     local seen, decoys, real = {}, 0, 0
     for _, slot in ipairs(layout.handlers) do
-        assert(slot.id >= 1 and slot.id <= #layout.handlers and not seen[slot.id], 'handler ids must be a permutation')
+        assert(slot.id >= 1 and slot.id <= 4095 and slot.id % 1 == 0 and not seen[slot.id],
+            'handler ids must be distinct whole numbers in 1..4095')
         seen[slot.id] = true
         local perm = {}
         for k = 1, 4 do perm[slot.perm[k]] = true end
@@ -44,11 +45,35 @@ for _, seed in ipairs({1, 4, 17, 99}) do
             assert(encoded[layout.operands[slot.perm[k]]] == expected, 'operand stored in the wrong slot')
         end
     end
+    -- Each function has its own mask (same modulus): the runtime reads the
+    -- function's multiplier and offset, so the same instruction is a
+    -- different number in every function.
+    local functionMasks = {}
+    for f = 1, 4 do
+        local own = layout:functionMask()
+        assert(own.mod == mask.mod and own.mul >= 7 and own.add >= 0 and own.add < own.mod)
+        functionMasks[own.mul .. ':' .. own.add] = true
+        for pc = 1, 40 do
+            local encoded = layout:encode({opcodes.ADD, 11, 22, 33}, pc, own)
+            local id = (encoded[1] - pc * own.mul - own.add) % own.mod
+            local found = false
+            for _, candidate in ipairs(layout.aliases[opcodes.ADD]) do
+                if candidate.id == id then found = true end
+            end
+            assert(found, 'decoded opcode (function mask) is not an alias of the instruction')
+        end
+    end
+    local count = 0
+    for _ in pairs(functionMasks) do count = count + 1 end
+    assert(count == 4, 'functions should get different masks')
+    assert(layout.fields.maskMul and layout.fields.maskAdd, 'masked layouts store the mask per function')
     -- Every number (aliases and decoys) has a handler in the dispatcher.
     local source = Runtime.build(layout)
     local _, leaves = source:gsub('if opcode == %d+ then', '')
     assert(leaves == #layout.handlers, 'dispatcher must have one handler per opcode number')
     assert(loadstring(source:gsub('__PROTOTYPES__', '{}')), 'runtime must compile')
+    assert(source:find('maskMul', 1, true) and not source:find('pc * ' .. mask.mul, 1, true),
+        'the runtime must unmask with the function\'s own mask')
 end
 
 -- The same instruction is stored as different numbers.

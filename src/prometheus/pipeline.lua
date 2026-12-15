@@ -44,6 +44,70 @@ local Pipeline = {
 }
 
 
+-- ZenX: the seed for a build with Seed = 0. Every per-build choice (opcode
+-- numbers, keys, data format) comes from it, so it must differ between runs.
+-- Order: /dev/urandom, then openssl (not on Windows, which usually has none
+-- and would print an error), then the clock mixed with a fresh table's
+-- address (address space layout randomization) and the memory in use.
+local SEED_MOD = 2147483647
+
+local function hexToSeed(text)
+	local seed = 0
+	for i = 1, #text do
+		seed = (seed * 16 + tonumber(text:sub(i, i), 16)) % SEED_MOD
+	end
+	return seed
+end
+
+local function urandomSeed()
+	if not io or not io.open then return nil end
+	local file = io.open("/dev/urandom", "rb")
+	if not file then return nil end
+	local bytes = file:read(12)
+	file:close()
+	if type(bytes) ~= "string" or #bytes < 12 then return nil end
+	return hexToSeed((bytes:gsub(".", function(char) return string.format("%02x", char:byte()) end)))
+end
+
+local function opensslSeed()
+	local windows = package and package.config and package.config:sub(1, 1) == "\\"
+	if windows or not io or not io.popen then return nil end
+	local handle = io.popen("openssl rand -hex 12 2>/dev/null")
+	if not handle then return nil end
+	local text = handle:read("*a")
+	handle:close()
+	text = type(text) == "string" and text:gsub("%s+", "") or ""
+	if #text ~= 24 or not text:match("^%x+$") then return nil end
+	return hexToSeed(text)
+end
+
+local function mixedSeed()
+	local seed = 0
+	local function mix(value)
+		seed = (seed * 31 + math.floor(value) % SEED_MOD) % SEED_MOD
+	end
+	mix((os and os.time) and os.time() or 1)
+	mix((os and os.clock) and os.clock() * 1000000 or 0)
+	local address = tostring({}):match("(%x+)$")
+	if address then mix(hexToSeed(address)) end
+	mix(collectgarbage("count") * 1024)
+	return seed
+end
+
+function Pipeline.systemSeed()
+	local ok, seed = pcall(urandomSeed)
+	if not (ok and seed) then ok, seed = pcall(opensslSeed) end
+	if not (ok and seed) then
+		local windows = package and package.config and package.config:sub(1, 1) == "\\"
+		if not windows then
+			logger:warn("No system random source found. Seeding from the clock and memory addresses.")
+		end
+		seed = mixedSeed()
+	end
+	if seed == 0 then seed = 1 end
+	return seed
+end
+
 function Pipeline:new(settings)
 	local luaVersion = settings.luaVersion or settings.LuaVersion or Pipeline.DefaultSettings.LuaVersion;
 	local conventions = Enums.Conventions[luaVersion];
@@ -186,56 +250,7 @@ function Pipeline:apply(code, filename)
 	if(self.Seed > 0) then
 		math.randomseed(self.Seed);
 	else
-		--> use secure random number generator
-		local success, seed = pcall(function()
-			if not io or not io.popen then
-				error("io.popen is unavailable")
-			end
-			local handle = io.popen("openssl rand -hex 12")
-			if not handle then
-				error("Failed to execute openssl")
-			end
-			local seedStr = handle:read("*a")
-			local ok = handle:close()
-			if ok == false or ok == nil then
-				error("openssl command failed")
-			end
-			if not seedStr then
-				error("Failed to read from openssl")
-			end
-			seedStr = seedStr:gsub("%s+", "")
-			if #seedStr ~= 24 or not seedStr:match("^%x+$") then
-				error("Invalid openssl output")
-			end
-
-			local seedNum = 0;
-
-			--> NOTE: accumulate modulo 2147483647 so it fits in signed 32-bit integer without double overflow
-			for i = 1, #seedStr do
-				local char = seedStr:sub(i, i):lower()
-				local digit = char:match("%d") and (char:byte() - 48) or (char:byte() - 87)
-				seedNum = (seedNum * 16 + digit) % 2147483647
-			end
-
-			if seedNum == 0 then
-				seedNum = 1
-			end
-
-			return seedNum
-		end)
-
-		if success then
-			math.randomseed(seed)
-		else
-			logger:warn("OpenSSL is unavailable. Falling back to unix time.");
-			local now = (os and os.time) and os.time() or 1
-			local clock = (os and os.clock) and math.floor(os.clock() * 1000000) or 0
-			local fallback = (now + clock) % 2147483647
-			if fallback == 0 then
-				fallback = 1
-			end
-			math.randomseed(fallback)
-		end
+		math.randomseed(Pipeline.systemSeed());
 	end
 
 	logger:info("Parsing ...");

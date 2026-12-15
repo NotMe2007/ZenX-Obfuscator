@@ -9,6 +9,14 @@ Layout.__index = Layout
 -- runtime unless the compiled script needs them, so Lua 5.1 output stays valid.
 local optional = {IDIV = true}
 
+local ID_RANGE = 4095
+
+-- One opcode mask (multiplier and offset) per function: the same number means
+-- a different instruction in every function. The modulus is shared.
+local function newMask(modulus)
+    return {mul = math.random(7, 65521), add = math.random(0, modulus - 1), mod = modulus}
+end
+
 -- options (all optional, all off by default):
 --   aliases  most opcode numbers per instruction type (1 = one number each)
 --   decoys   handlers for opcode numbers that are never used
@@ -37,9 +45,23 @@ function Layout.new(include, options)
         end
     end
     for decoy = 1, decoys do slots[#slots + 1] = {decoy = decoy} end
+    -- Opcode numbers: a shuffled 1..N for a plain layout. A polymorphic one
+    -- spreads them over 1..ID_RANGE instead, so the numbers do not give away
+    -- how many handlers there are and differ more between builds. They stay
+    -- below 4096 so unmasked code still packs as small numbers.
     local ids = {}
-    for i = 1, #slots do ids[i] = i end
-    shuffle(ids)
+    if polymorphic then
+        local taken = {}
+        for i = 1, #slots do
+            local id
+            repeat id = math.random(1, ID_RANGE) until not taken[id]
+            taken[id] = true
+            ids[i] = id
+        end
+    else
+        for i = 1, #slots do ids[i] = i end
+        shuffle(ids)
+    end
     local layout = setmetatable({opcodes = {}, ids = {}, aliases = {}, handlers = {},
         operands = shuffle({2, 3, 4, 5})}, Layout)
     for i, slot in ipairs(slots) do
@@ -74,22 +96,35 @@ function Layout.new(include, options)
         end
     end
     if options.mask then
-        local modulus = math.random(1048576, 16777216)
-        layout.mask = {mul = math.random(7, 65521), add = math.random(0, modulus - 1), mod = modulus}
+        layout.mask = newMask(math.random(1048576, 16777216))
+        -- Each function stores its own multiplier and offset under these keys.
+        for _, name in ipairs({'maskMul', 'maskAdd'}) do
+            local key
+            repeat key = math.random(1024, 16777215) until not used[key]
+            used[key] = true
+            layout.fields[name] = key
+        end
     end
     return layout
 end
 
+-- A new mask for one function, or nil when the layout does not mask opcodes.
+function Layout:functionMask()
+    return self.mask and newMask(self.mask.mod)
+end
+
 -- pc is the instruction's position in its prototype (from 1). It is needed
--- when the layout masks opcodes.
-function Layout:encode(instruction, pc)
+-- when the layout masks opcodes. mask is the function's own mask (from
+-- Layout:functionMask()); without one the layout's shared mask is used.
+function Layout:encode(instruction, pc, mask)
     local semantic = instruction[1]
     local list = self.aliases[semantic]
     local slot = list and (#list == 1 and list[1] or list[math.random(1, #list)])
     local id = slot and slot.id or self.ids[semantic] or semantic
-    if self.mask then
-        id = (id + assert(pc, 'Masked VM layouts need the instruction position') * self.mask.mul
-            + self.mask.add) % self.mask.mod
+    mask = self.mask and (mask or self.mask)
+    if mask then
+        id = (id + assert(pc, 'Masked VM layouts need the instruction position') * mask.mul
+            + mask.add) % mask.mod
     end
     local encoded = {id}
     local length = 1

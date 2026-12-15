@@ -25,9 +25,9 @@ start fast. Source-program strings and keys retain their normal semantics.
 
 | Key | Type | Default | Notes |
 | --- | --- | --- | --- |
-| `Aliases` | number | `3` | up to this many opcode numbers per instruction type (`1..4`), each reading its operands in a different order; `1` turns it off |
+| `Aliases` | number | `3` | up to this many opcode numbers per instruction type (`1..4`), each reading its operands in a different order; `1` turns it off. With aliases or decoys on, the numbers are picked at random from `1..4095` every build |
 | `Decoys` | number | `12` | handlers that look real but are never used (`0..64`) |
-| `MaskOpcodes` | boolean | `true` | mix each opcode with its position, so the same instruction is stored as a different number each time |
+| `MaskOpcodes` | boolean | `true` | mix each opcode with its position and a key of its own function, so the same instruction is stored as a different number each time, and a number means something different in every function |
 
 ## Example
 

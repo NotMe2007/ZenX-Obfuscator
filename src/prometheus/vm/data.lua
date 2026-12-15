@@ -299,9 +299,14 @@ function Data.encode(proto, layout, format)
     local BASE, MUL, TAG = format.base, format.mul, format.tags
     local function prototype(value)
         local result, code, children = {}, {}, {}
+        local mask = layout:functionMask()
         for i, instruction in ipairs(value.code) do
             Progress.tick()
-            code[i] = layout:encode(instruction, i)
+            code[i] = layout:encode(instruction, i, mask)
+        end
+        if mask then
+            result[layout.fields.maskMul] = mask.mul
+            result[layout.fields.maskAdd] = mask.add
         end
         for i, child in ipairs(value.children) do children[i] = prototype(child) end
         result[layout.fields.code] = code

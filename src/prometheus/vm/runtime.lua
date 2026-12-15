@@ -106,11 +106,13 @@ local HEADER = {
 }
 
 -- Equal ways to write the opcode unmask (I[1] - pc * mul - add) % mod.
+-- mul and add are the running function's own (maskMul, maskAdd), read once
+-- when the function starts; mod is shared.
 local DECODE = {
-    function(m) return "(I[1] - pc * " .. m.mul .. " - " .. m.add .. ") % " .. m.mod end,
-    function(m) return "(I[1] - (pc * " .. m.mul .. " + " .. m.add .. ")) % " .. m.mod end,
-    function(m) return "(I[1] - " .. m.add .. " - " .. m.mul .. " * pc) % " .. m.mod end,
-    function(m) return "(I[1] + " .. ((m.mod - m.add) % m.mod) .. " - pc * " .. m.mul .. ") % " .. m.mod end,
+    function(m) return "(I[1] - pc * maskMul - maskAdd) % " .. m.mod end,
+    function(m) return "(I[1] - (pc * maskMul + maskAdd)) % " .. m.mod end,
+    function(m) return "(I[1] - maskAdd - maskMul * pc) % " .. m.mod end,
+    function(m) return "(I[1] - maskAdd + " .. m.mod .. " - pc * maskMul) % " .. m.mod end,
 }
 
 -- A polymorphic layout (Vmify with aliases or decoys) also gets runtime text
@@ -146,6 +148,12 @@ function Runtime.build(layout)
         "local code, K = P[__FIELD_code__], P[__FIELD_constants__]",
         "local K, code = P[__FIELD_constants__], P[__FIELD_code__]",
     })
+    if layout.mask then
+        codeAndConstants = codeAndConstants .. "\n    " .. pick({
+            "local maskMul, maskAdd = P[__FIELD_maskMul__], P[__FIELD_maskAdd__]",
+            "local maskAdd, maskMul = P[__FIELD_maskAdd__], P[__FIELD_maskMul__]",
+        })
+    end
 
     local parts = {
         __HEADER__ = table.concat(order(HEADER), "\n"),
