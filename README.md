@@ -181,6 +181,8 @@ Full docs for every step and setting are in [`doc/`](doc/README.md).
 
 **The web page says my script has an error, but it runs fine**: press **Obfuscate anyway**, and please open an issue with the line it complained about so we can fix the check.
 
+**It looks stuck on a big script**: heavy presets (Medium, Strong, RobloxVM) on a big script can take a while. Every few seconds it prints a "still running" line that says what it is doing, so as long as those keep coming it is working. Roblox is the fastest preset if you are in a hurry.
+
 **The obfuscated script errors in Roblox**: try the **Roblox** preset first. If only a heavier preset breaks, please open an issue (see below) with the error, that's a bug we want to fix.
 
 **A RobloxVM/Medium/Strong script errors right at the start** (like `attempt to index nil` or `attempt to compare nil with number`): the protected code was changed after obfuscating (the tamper lock stopped it). Use the original output file again, and make sure nothing (like an editor or a paste site) changed it.
