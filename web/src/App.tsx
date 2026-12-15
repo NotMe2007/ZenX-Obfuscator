@@ -149,6 +149,9 @@ export default function App() {
   const [guardProblems, setGuardProblems] = useState<Problem[] | null>(null)
   const [checking, setChecking] = useState(false)
   const inputViewRef = useRef<EditorView | null>(null)
+  // The latest job, for code that resumes after an await with an older render's values.
+  const activeJobRef = useRef<ActiveJob>(activeJob)
+  activeJobRef.current = activeJob
   const workerRef = useRef<Worker | null>(null)
   const requestIdRef = useRef(0)
   const workerUrlRef = useRef<string>("")
@@ -222,7 +225,8 @@ export default function App() {
   }, [])
 
   const canExport = output.trim().length > 0
-  const isBusy = activeJob !== "idle"
+  // The pre-obfuscate check counts as busy too, so Run can't start a second job meanwhile.
+  const isBusy = activeJob !== "idle" || checking
   const isObfuscating = activeJob === "obfuscate"
   const isRunningInput = activeJob === "run-input"
   const isRunningOutput = activeJob === "run-output"
@@ -304,10 +308,11 @@ export default function App() {
       seed: number
     }
   }) {
-    if (isBusy && !override) {
+    if (activeJobRef.current !== "idle" && !override) {
       return
     }
 
+    activeJobRef.current = "obfuscate"
     setActiveJob("obfuscate")
     try {
       setLogs([])
@@ -420,6 +425,10 @@ export default function App() {
       // If the check itself fails, don't block obfuscation.
     } finally {
       setChecking(false)
+    }
+    if (activeJobRef.current !== "idle") {
+      // Something else started while the check ran.
+      return
     }
     if (errors.length > 0) {
       setGuardProblems(errors)
