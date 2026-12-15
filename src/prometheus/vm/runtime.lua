@@ -17,6 +17,16 @@ end
 
 local make
 
+-- ZenX: the register table starts with room for every register, so the
+-- registers (numbered in a random order per function) all sit in its fast
+-- array part instead of the hash part. table.create on Luau, an unpack of
+-- nils elsewhere; very big functions just start empty.
+local function registers(count)
+    if count > 4096 then return {} end
+    if nativeCreate then return nativeCreate(count) end
+    return { nativeUnpack(blank, 1, count) }
+end
+
 local function loop(P, U, Env, R, V)
     __CODE_AND_CONSTANTS__
     local pc = 1
@@ -36,7 +46,7 @@ local function start(P, U, Env, ...)
     local params = P[__FIELD_params__]
     local V
     if not P[__FIELD_vararg__] and #params <= __FAST_PARAMS__ then
-        R = {}
+        R = registers(P[__FIELD_maxRegister__])
         local argc = nativeSelect("#", ...)
         for i = 1, #params do
             local param = params[i]
@@ -50,7 +60,7 @@ local function start(P, U, Env, ...)
         end
     else
         local incoming = pack(...)
-        R = {}
+        R = registers(P[__FIELD_maxRegister__])
         for i = 1, #params do
             local param = params[i]
             local value = incoming[i]
@@ -103,6 +113,7 @@ local HEADER = {
     "local nativeUnpack = unpack or table.unpack",
     "local nativeTonumber, nativeError = tonumber, error",
     "local nativeSelect, nativeIpairs = select, ipairs",
+    "local nativeCreate, blank = table.create, {}",
 }
 
 -- Equal ways to write the opcode unmask (I[1] - pc * mul - add) % mod.

@@ -4,6 +4,7 @@ local Enums = require('prometheus.enums')
 local Runtime = require('prometheus.vm.runtime')
 local Layout = require('prometheus.vm.layout')
 local Data = require('prometheus.vm.data')
+local Mutate = require('prometheus.vm.mutate')
 local Source = require('prometheus.source')
 local opcodes = require('prometheus.vm.opcodes')
 local Ast = require('prometheus.ast')
@@ -22,7 +23,14 @@ local function usedOptional(proto, found)
 end
 
 function Emit.source(proto, layout, options)
-    layout = layout or Layout.new(usedOptional(proto), options)
+    -- A mutating build renumbers registers and fuses instruction pairs first,
+    -- so the layout knows which fused instructions need a handler.
+    local fused
+    if not layout and options and options.mutate then
+        Mutate.shuffleRegisters(proto)
+        fused = Mutate.fuse(proto)
+    end
+    layout = layout or Layout.new(usedOptional(proto), options, fused)
     -- The data format (digit base, hash constants, tag codes) changes per build.
     local format = Data.newFormat()
     local data, tables, root, seal = Data.encode(proto, layout, format)

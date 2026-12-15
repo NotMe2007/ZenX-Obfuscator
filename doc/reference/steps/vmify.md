@@ -28,11 +28,12 @@ start fast. Source-program strings and keys retain their normal semantics.
 | `Aliases` | number | `3` | up to this many opcode numbers per instruction type (`1..4`), each reading its operands in a different order; `1` turns it off. With aliases or decoys on, the numbers are picked at random from `1..4095` every build |
 | `Decoys` | number | `12` | handlers that look real but are never used (`0..64`) |
 | `MaskOpcodes` | boolean | `true` | mix each opcode with its position and a key of its own function, so the same instruction is stored as a different number each time, and a number means something different in every function |
+| `Mutate` | boolean | `true` | a new VM every build: each handler is written one of several equal ways, the dispatch tree is split at random points, every function numbers its registers in its own random order, and a random set of instruction pairs that often follow each other become one instruction with one handler (fewer dispatches, so usually a little faster) |
 
 ## Example
 
 ```lua
-{ Name = "Vmify", Settings = { Aliases = 2, Decoys = 8, MaskOpcodes = true } }
+{ Name = "Vmify", Settings = { Aliases = 2, Decoys = 8, MaskOpcodes = true, Mutate = true } }
 ```
 
 ## Evaluation order

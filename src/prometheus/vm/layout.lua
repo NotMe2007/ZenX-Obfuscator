@@ -22,7 +22,9 @@ end
 --   decoys   handlers for opcode numbers that are never used
 --   mask     store opcodes mixed with their position, so equal instructions
 --            look different in the data and the numbers mean nothing on their own
-function Layout.new(include, options)
+--   mutate   handler variants and a random dispatch tree (runtime_dispatch.lua)
+-- fused: instruction pairs from Mutate.fuse() that get a handler of their own.
+function Layout.new(include, options, fused)
     include = include or {}
     options = options or {}
     local maxAliases = math.max(1, math.floor(options.aliases or 1))
@@ -35,13 +37,18 @@ function Layout.new(include, options)
         end
     end
     table.sort(entries, function(left, right) return left.id < right.id end)
+    for _, def in ipairs(fused or {}) do
+        entries[#entries + 1] = {name = def.first .. '+' .. def.second, id = def.semantic,
+            first = def.first, second = def.second}
+    end
     -- One handler slot per opcode number: real opcodes (maybe several numbers
     -- each) and decoys that no instruction uses.
     local slots = {}
     for _, entry in ipairs(entries) do
         local count = maxAliases > 1 and math.random(1, maxAliases) or 1
         for alias = 1, count do
-            slots[#slots + 1] = {name = entry.name, semantic = entry.id, alias = alias}
+            slots[#slots + 1] = {name = entry.name, semantic = entry.id, alias = alias,
+                first = entry.first, second = entry.second}
         end
     end
     for decoy = 1, decoys do slots[#slots + 1] = {decoy = decoy} end
@@ -62,8 +69,11 @@ function Layout.new(include, options)
         for i = 1, #slots do ids[i] = i end
         shuffle(ids)
     end
+    -- operands: where a, b, c, d are stored in an instruction. A fused
+    -- instruction keeps its second half's operands in operands2.
     local layout = setmetatable({opcodes = {}, ids = {}, aliases = {}, handlers = {},
-        operands = shuffle({2, 3, 4, 5})}, Layout)
+        operands = shuffle({2, 3, 4, 5}), operands2 = shuffle({6, 7, 8, 9}),
+        mutate = options.mutate and true or false}, Layout)
     for i, slot in ipairs(slots) do
         slot.id = ids[i]
         layout.handlers[i] = slot
@@ -93,6 +103,7 @@ function Layout.new(include, options)
         -- for the same instruction also differ in where the operands are.
         for _, slot in ipairs(layout.handlers) do
             slot.perm = shuffle({1, 2, 3, 4})
+            if slot.first then slot.perm2 = shuffle({1, 2, 3, 4}) end
         end
     end
     if options.mask then
@@ -128,6 +139,24 @@ function Layout:encode(instruction, pc, mask)
     end
     local encoded = {id}
     local length = 1
+    if instruction.fused then
+        -- First half in operands, second half in operands2, each in its
+        -- handler's own order.
+        local halves = {
+            {instruction.fused[1], slot and slot.perm, self.operands},
+            {instruction.fused[2], slot and slot.perm2, self.operands2},
+        }
+        for _, half in ipairs(halves) do
+            local part, order, slots = half[1], half[2], half[3]
+            for operand = 2, #part do
+                local variable = order and order[operand - 1] or operand - 1
+                local where = assert(slots[variable], 'Missing VM operand slot')
+                encoded[where] = part[operand]
+                length = math.max(length, where)
+            end
+        end
+        return encoded, length
+    end
     local perm = slot and slot.perm
     for operand = 2, #instruction do
         local variable = perm and perm[operand - 1] or operand - 1

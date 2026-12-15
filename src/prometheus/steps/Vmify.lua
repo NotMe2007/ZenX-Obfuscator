@@ -17,6 +17,10 @@ Vmify.SettingsDescriptor = {
     -- Mix each opcode with its position, so the same instruction is stored
     -- as a different number every time it appears.
     MaskOpcodes = {type = "boolean", default = true},
+    -- A new VM every build: each handler written one of several equal ways,
+    -- a random dispatch tree, registers renumbered per function and a random
+    -- set of fused instructions (two common instructions in one handler).
+    Mutate = {type = "boolean", default = true},
 }
 
 function Vmify:init() end
@@ -25,7 +29,7 @@ function Vmify:apply(ast, pipeline)
     generalIteration(ast, pipeline)
     Progress.detail('compiling to VM code')
     return Emit.ast(Compiler:compile(ast), {
-        aliases = self.Aliases, decoys = self.Decoys, mask = self.MaskOpcodes,
+        aliases = self.Aliases, decoys = self.Decoys, mask = self.MaskOpcodes, mutate = self.Mutate,
     })
 end
 
