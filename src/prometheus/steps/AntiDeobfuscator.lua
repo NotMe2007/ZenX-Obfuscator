@@ -13,6 +13,7 @@ local Parser = require("prometheus.parser");
 local Enums = require("prometheus.enums");
 local logger = require("logger");
 local Source = require("prometheus.source");
+local util = require("prometheus.util");
 
 local AntiDeobfuscator = Step:extend();
 AntiDeobfuscator.Description = "This Step detects and crashes deobfuscators like WeAreDevs-Deobfuscator by checking for mock environment signatures.";
@@ -24,6 +25,11 @@ AntiDeobfuscator.SettingsDescriptor = {
         values = {"loop", "memory", "error"},
         default = "loop",
         description = "How to crash when deobfuscator is detected: loop (infinite), memory (allocation), error (throw)"
+    },
+    Message = {
+        type = "string",
+        default = "Access Denied",
+        description = "The error text for CrashMode \"error\""
     },
     CheckPlaceId = {
         type = "boolean",
@@ -79,7 +85,7 @@ function AntiDeobfuscator:apply(ast, pipeline)
     elseif self.CrashMode == "memory" then
         crashCode = [[while true do local x = {} for i = 1, 999999 do x[i] = "XXXXXXXXXX" end end]];
     else
-        crashCode = [[error("Access Denied", 0)]];
+        crashCode = 'error("' .. util.escape(self.Message) .. '", 0)';
     end
 
     -- Use plain strings - the EncryptStrings step will obfuscate them

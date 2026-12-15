@@ -10,6 +10,7 @@ local Parser = require("prometheus.parser")
 local Enums = require("prometheus.enums")
 local logger = require("logger")
 local Source = require("prometheus.source")
+local util = require("prometheus.util")
 
 local AntiTamper = Step:extend()
 AntiTamper.Description = "This Step Breaks your Script when it is modified. This is only effective when using the new VM."
@@ -20,6 +21,11 @@ AntiTamper.SettingsDescriptor = {
 		type = "boolean",
 		default = true,
 		description = "Use debug library. (Recommended, however scripts will not work without debug library.)",
+	},
+	Message = {
+		type = "string",
+		default = "Tamper Detected!",
+		description = "The error text shown when the script was changed.",
 	},
 }
 
@@ -157,7 +163,7 @@ function AntiTamper:apply(ast, pipeline)
     end
     code = code .. [[
     local gmatch = string.gmatch;
-    local err = function() error("Tamper Detected!") end;
+    local err = function() error("]] .. util.escape(self.Message) .. [[") end;
 
     local pcallIntact2 = false;
     local pcallIntact = pcall(function()
