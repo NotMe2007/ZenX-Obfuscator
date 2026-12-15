@@ -12,6 +12,7 @@ Rewrites number literals as arithmetic expressions and optionally mutates numeri
 | `InternalThreshold` | number | `0.2` | recursion/representation cutoff (`0..0.8`) |
 | `NumberRepresentationMutation` | boolean | `false` | enables representation mutation |
 | `AllowedNumberRepresentations` | table | `{ "hex", "scientific", "normal" }` | options include `binary` |
+| `SkipVmData` | boolean | `false` | leave `Vmify`'s packed data alone (ZenX; those numbers are already locked by the tamper lock) |
 
 ## Example
 
@@ -31,3 +32,4 @@ Rewrites number literals as arithmetic expressions and optionally mutates numeri
 
 - If `binary` is enabled in allowed representations, Prometheus warns that binary literals need Lua 5.2+ syntax support.
 - Legacy key `NumberRepresentationMutaton` is still accepted for backward compatibility.
+- A `scientific` number is only used when it reads back exactly the same value, so no number changes in its last digits.

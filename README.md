@@ -41,6 +41,15 @@ return(function(...)local o,P do local K=math.floor local a=math.random local Y=
 
 Everything runs on your own computer inside the browser. Your script is never uploaded anywhere, and the page is free (it's hosted by GitHub Pages).
 
+### The editor helps you write the script
+
+- **Autocomplete and snippets.** Type `loadstring` and press **Enter** or **Tab**: you get `loadstring(game:HttpGet("URL"))()` with the cursor on `URL`. **Tab** jumps to the next blank. There are 78 snippets (services, `char`/`hum`/`hrp`, loops, remotes, UI, tweens, teleport, a hub skeleton and more), plus Roblox services in `GetService("...")`, class names in `Instance.new("...")`, `Enum` items, methods, and executor functions. **Ctrl+Space** opens the list, **Esc** closes it.
+- **Auto `end`.** Press Enter after `then`, `do` or `function(...)` and the matching `end` is added.
+- **Errors explained.** Mistakes get a red underline. Point at it for a card that says what's wrong and how to fix it, with a **Fix** button when the fix is safe. Common slips from other languages (`!=`, `&&`, `++`, `//` comments, `let`, `console.log`) are explained too. The problem count at the top of the editor opens a list of all of them.
+- **Executor.** Pick **Any executor**, **Volt** or **Potassium** next to the preset. Functions your executor doesn't have get a warning, and **Fix** swaps in its name for it when it has one.
+- **Checked before obfuscating.** If the script has errors, **Obfuscate** shows them first: **Go to line**, **Fix it**, or **Obfuscate anyway**. Warnings never stop you.
+- On a phone or tablet, a key bar under the editor has Tab, `(` `)` `"` `.` `:` `=` `end`, Undo and Redo.
+
 ### Get a loadstring (optional)
 
 Want one line like `loadstring(game:HttpGet("..."))()` instead of a huge script? Press **Loadstring** next to Copy on the output side.
@@ -156,6 +165,12 @@ Use `lua` (or `lua5.1`, `lua5.4`) instead of `luajit` if that's what you install
 | `--nocolors` | Turn off colors in the console (for old consoles that show weird `[0m` codes). |
 | `--saveerrors` | If it fails, save the error to `<name>.error.txt`. |
 
+### Your own error text
+
+The tamper lock says `Tamper Detected!` and the deobfuscator check (with `CrashMode = "error"`) says `Access Denied`. Both have a `Message` setting if you want your own text. Copy a preset into a config file and add it, see [the RobloxVM example](doc/guides/writing-a-custom-config.md#example-robloxvm-with-your-own-error-texts), then run it with `--config yourconfig.lua`.
+
+Full docs for every step and setting are in [`doc/`](doc/README.md).
+
 ---
 
 ## Troubleshooting
@@ -163,6 +178,8 @@ Use `lua` (or `lua5.1`, `lua5.4`) instead of `luajit` if that's what you install
 **"lua is not recognized" / "No Lua found"**: Lua isn't installed, or Command Prompt was opened before you installed it. Do Step 2 again, then close and reopen the window. Or use the [release zip](https://github.com/NotMe2007/ZenX-Obfuscator/releases/latest), which needs nothing installed.
 
 **`Parsing Error at Position X:Y`**: the obfuscator couldn't read your script at line X, column Y. Check that the script runs without errors first. If it's a Roblox script, make sure you answered **Y** to "Is this a Roblox script?" (or used `--LuaU`), because normal Lua can't read Luau syntax like types.
+
+**The web page says my script has an error, but it runs fine**: press **Obfuscate anyway**, and please open an issue with the line it complained about so we can fix the check.
 
 **The obfuscated script errors in Roblox**: try the **Roblox** preset first. If only a heavier preset breaks, please open an issue (see below) with the error, that's a bug we want to fix.
 
@@ -187,6 +204,7 @@ This fork is based on Prometheus as of [commit a98c501](https://github.com/prome
 - **Same numbers on Lua 5.3/5.4:** output run on plain Lua 5.3/5.4 prints numbers exactly like the original script there (`1` stays `1`, `8.0` stays `8.0`, `-0.0` keeps its sign). Roblox (Luau) never had this problem. The unit tests now run on Lua 5.1 and Lua 5.4.
 - **Fix for Lua 5.3+ hosts:** NumbersToExpressions could write numbers too big for Luau when the obfuscator itself ran on Lua 5.4 (like the web page does), which broke some Medium/Strong output.
 - **Web page** (`web/`, from the Prometheus playground) set up for this fork: Luau and the Roblox preset by default, published with GitHub Pages.
+- **Editor on the web page:** autocomplete, 78 snippets, auto `end`, explained errors with Fix buttons, an Executor picker (Volt / Potassium), and a check before obfuscating. Roblox API names come from [luau-lsp](https://github.com/JohnnyMorganz/luau-lsp) (MIT, notice in `web/src/editor/data/`).
 - **Drag-and-drop `Obfuscate.bat`** for Windows that finds Lua by itself and asks simple questions.
 - **New `Roblox` preset** (JunkCode + EncryptStrings + ConstantArray + NumbersToExpressions + WrapInFunction, Luau): a light combo without a VM that runs reliably in Roblox executors.
 - **New `RobloxVM` preset:** the VM and tamper lock for Roblox, without Medium's flattened code. Smaller and starts faster than Medium (test hub: 131 KB and 21 ms vs 195 KB and 106 ms), same VM speed.

@@ -4,7 +4,7 @@
 
 | Command | Description |
 | --- | --- |
-| `update` | Runs official installer script to install latest release |
+| `update` | Shows where to download the newest release |
 | `--version`, `-v` | Prints version (`PROMETHEUS_LUA_VERSION` or `dev`) |
 | `--help`, `-h`, `help` | Prints CLI help |
 | `trace --map <file.map> <traceback.txt>` | Rewrites generated Lua locations using a source map; use `-` instead of a file to read the traceback from standard input |
@@ -13,7 +13,7 @@
 
 | Option | Alias | Argument | Description |
 | --- | --- | --- | --- |
-| `--preset` | `--p` | `<name>` | Use built-in preset by name |
+| `--preset` | `--p` | `<name>` | Use built-in preset by name: `Roblox`, `RobloxVM`, `Minify`, `Weak`, `Medium`, `Strong` (also `Cff`, `Vmify` for tests) |
 | `--config` | `--c` | `<file>` | Load config Lua file |
 | `--out` | `--o` | `<file>` | Output file path |
 | `--source-map` | - | `<file.map>` | Write a source map to the specified path; enables source maps for this invocation |

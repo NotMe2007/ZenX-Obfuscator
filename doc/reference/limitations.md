@@ -12,6 +12,14 @@ obfuscation:
 
 Source code constructed or loaded at runtime is not automatically obfuscated.
 
+Luau scripts (ZenX Obfuscator) also have these limits:
+
+- `for ... in t do` on a table whose metatable is locked with `__metatable`
+  and has `__iter`: in `Vmify` and `Cff` output the loop can't see `__iter`.
+  Minify and the `Roblox` preset keep the loop as is and are not affected.
+- Backtick strings become `string.format` calls, so a script that replaces the
+  global `string` table while it runs changes them.
+
 ## Replacing a running function's environment
 
 Prometheus does not support replacing a function's environment while that

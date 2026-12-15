@@ -10,24 +10,36 @@ slot 1 always stores the opcode. The same layout applies to the root function
 and its child prototypes. For the same input, configuration, and Lua runtime,
 a fixed pipeline seed reproduces the layout.
 
-Prototype fields and packed-value counts use per-emission numeric keys;
-Vmify introduces no fixed string keys for these internal tables. The complete
-prototype graph, including instructions and constants, is scattered across
-three to five tables with shuffled records and table IDs. A generated helper
-reconstructs ordinary tables once at chunk startup and releases the shards,
-leaving direct lookups during VM execution. This adds output size and startup
-work. In Medium, Cff protects the reconstruction helper and its invocation;
-only the interpreter and large shard literal remain excluded from flattening.
-Source-program strings and keys retain their normal semantics.
+Prototype fields use per-emission numeric keys; Vmify introduces no fixed
+string keys for its internal tables. All prototype data (instructions,
+constants, child prototypes) is packed into one string of digits with a
+shuffled alphabet, and the format (digit base, hash constants, which number
+means which kind of value) and the order of the runtime code change per build.
+A generated decoder rebuilds ordinary tables once at startup, leaving direct
+lookups during VM execution. With `AntiTamper`, the data only decodes
+correctly when the output was not edited (the tamper lock). In Medium, Cff
+flattens the code around the VM but keeps the decoder native, so big scripts
+start fast. Source-program strings and keys retain their normal semantics.
 
 ## Settings
 
-None.
+| Key | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `Aliases` | number | `3` | up to this many opcode numbers per instruction type (`1..4`), each reading its operands in a different order; `1` turns it off |
+| `Decoys` | number | `12` | handlers that look real but are never used (`0..64`) |
+| `MaskOpcodes` | boolean | `true` | mix each opcode with its position, so the same instruction is stored as a different number each time |
 
 ## Example
 
 ```lua
-{ Name = "Vmify", Settings = {} }
+{ Name = "Vmify", Settings = { Aliases = 2, Decoys = 8, MaskOpcodes = true } }
 ```
+
+## Evaluation order
+
+Like Lua and Luau, a local of the running function is read when the
+instruction that uses it runs: in `x + f()`, `x[f()]`, `t[k] = f()`,
+`{[k] = f()}` and `x += f()` a change `f` makes to `x` is seen. Fields,
+globals, upvalues and `..` operands are read before the call.
 
 `Vmify` is a different step from `Cff`, which performs control flow flattening. If an older config used `Vmify` to select the former control flow flattening behavior, change that step to `Cff`. The `Vmify` name now selects the register VM.

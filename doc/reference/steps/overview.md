@@ -13,6 +13,8 @@ Use these constructor keys in `Steps[i].Name`:
 - `ConstantArray`
 - `ProxifyLocals`
 - `AntiTamper`
+- `AntiDeobfuscator` (ZenX)
+- `JunkCode` (ZenX)
 - `EncryptStrings`
 - `NumbersToExpressions`
 - `AddVararg`
@@ -30,6 +32,7 @@ Use these constructor keys in `Steps[i].Name`:
 ## Notes
 
 - `Cff` flattens control flow into Lua statements dispatched through blocks. It has no settings; `ControlFlowFlattening` is accepted as an alias.
-- `Vmify` compiles the AST into register instructions and data tables, then emits Lua code with an interpreter for that data. It has no settings.
+- `Vmify` compiles the AST into register instructions and packed data, then emits Lua code with an interpreter for that data. Its settings `Aliases`, `Decoys` and `MaskOpcodes` make every build's VM different (see [Vmify](vmify.md)).
+- `JunkCode` and `AntiDeobfuscator` were added in ZenX Obfuscator. Put both before `Vmify` and `Cff`.
 - `Vmify` and `Cff` are separate steps and may both appear in a pipeline. Later steps receive the AST returned by the previous step.
 - You can apply the same step more than once.

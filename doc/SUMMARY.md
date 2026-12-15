@@ -29,6 +29,8 @@
 * [Step: EncryptStrings](reference/steps/encryptstrings.md)
 * [Step: ConstantArray](reference/steps/constantarray.md)
 * [Step: AntiTamper](reference/steps/anti-tamper.md)
+* [Step: AntiDeobfuscator](reference/steps/antideobfuscator.md)
+* [Step: JunkCode](reference/steps/junkcode.md)
 * [Step: NumbersToExpressions](reference/steps/numberstoexpressions.md)
 * [Step: AddVararg](reference/steps/addvararg.md)
 * [Step: WatermarkCheck](reference/steps/watermarkcheck.md)

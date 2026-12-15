@@ -17,6 +17,18 @@ Use a preset with:
 prometheus-lua --preset Medium ./file.lua
 ```
 
+## Roblox
+
+The default for Roblox (Luau) scripts: light and fast, no VM.
+
+Steps:
+
+1. `JunkCode` (`Density = 0.25`, `MaxPerBlock = 2`)
+2. `EncryptStrings`
+3. `ConstantArray` (strings only, shuffled and rotated)
+4. `NumbersToExpressions`
+5. `WrapInFunction`
+
 ## Minify
 
 - no step transforms (`Steps = {}`)
@@ -27,9 +39,11 @@ prometheus-lua --preset Medium ./file.lua
 
 Steps:
 
-1. `Cff`
-2. `ConstantArray`
-3. `WrapInFunction`
+1. `JunkCode` (`Density = 0.2`, `MaxPerBlock = 2`)
+2. `Cff`
+3. `ConstantArray` (strings only)
+4. `NumbersToExpressions`
+5. `WrapInFunction`
 
 ## Cff
 
@@ -59,13 +73,15 @@ Steps:
 
 Steps:
 
-1. `Vmify`
-2. `EncryptStrings` (`HoistVmStrings = true`)
-3. `AntiTamper` (`UseDebug = false`)
-4. `ConstantArray`
-5. `WrapInFunction`
-6. `Cff` (`ExcludeVm = true`)
-7. `NumbersToExpressions`
+1. `AntiDeobfuscator` (`CrashMode = "loop"`)
+2. `JunkCode` (`Density = 0.15`, `MaxPerBlock = 2`)
+3. `Vmify` (`Aliases = 2`, `Decoys = 8`, `MaskOpcodes = true`)
+4. `EncryptStrings` (`HoistVmStrings = true`)
+5. `AntiTamper` (`UseDebug = false`)
+6. `ConstantArray`
+7. `WrapInFunction`
+8. `Cff` (`ExcludeVm = true`)
+9. `NumbersToExpressions` (`SkipVmData = true`)
 
 `HoistVmStrings` moves interpreter string literals into an outer initializer;
 that initializer follows the regular encryption and constant array flow,
@@ -75,8 +91,8 @@ interpreter's hot paths. Strings in `vmData` remain encrypted normally.
 
 `Cff` runs after the helper-producing steps, so it flattens their surrounding
 code, including string decoder, tamper check, constant array, and wrapper
-code. The generated VM interpreter and its native prototype table
-initializers remain outside Cff flattening. `NumbersToExpressions` runs after
+code. The generated VM interpreter and its data decoder remain outside Cff
+flattening, so big scripts start fast. `NumbersToExpressions` runs after
 Cff because it adds no helper functions and keeps arithmetic constant
 expressions from being virtualized by Cff.
 
@@ -84,13 +100,15 @@ expressions from being virtualized by Cff.
 
 Steps:
 
-1. `Vmify`
-2. `EncryptStrings`
-3. `AntiTamper` (`UseDebug = false`)
-4. `Cff`
-5. `ConstantArray`
-6. `NumbersToExpressions`
-7. `WrapInFunction`
+1. `AntiDeobfuscator` (`CrashMode = "memory"`)
+2. `JunkCode` (`Density = 0.25`, `MaxPerBlock = 3`)
+3. `Vmify` (`Aliases = 3`, `Decoys = 12`, `MaskOpcodes = true`)
+4. `EncryptStrings`
+5. `AntiTamper` (`UseDebug = false`)
+6. `Cff`
+7. `ConstantArray`
+8. `NumbersToExpressions` (`NumberRepresentationMutation = true`, `SkipVmData = true`)
+9. `WrapInFunction`
 
 In `Strong`, `Vmify` compiles the input first, then `Cff` flattens control flow in the generated VM Lua code. It keeps the defaults `HoistVmStrings = false` and `ExcludeVm = false`; the preset is unchanged and contains one VM pass.
 
