@@ -166,6 +166,9 @@ function Runtime.build(layout)
         "local code, K = P[__FIELD_code__], P[__FIELD_constants__]",
         "local K, code = P[__FIELD_constants__], P[__FIELD_code__]",
     })
+    if layout.jumpTable then
+        codeAndConstants = codeAndConstants .. "\n    local T = P[__FIELD_jumps__]"
+    end
     if layout.mask then
         codeAndConstants = codeAndConstants .. "\n    " .. pick({
             "local maskMul, maskAdd = P[__FIELD_maskMul__], P[__FIELD_maskAdd__]",

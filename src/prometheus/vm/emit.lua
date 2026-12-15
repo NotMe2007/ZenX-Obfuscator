@@ -26,9 +26,12 @@ function Emit.source(proto, layout, options)
     -- A mutating build renumbers registers and fuses instruction pairs first,
     -- so the layout knows which fused instructions need a handler.
     local fused
-    if not layout and options and options.mutate then
-        Mutate.shuffleRegisters(proto)
-        fused = Mutate.fuse(proto)
+    if not layout and options then
+        if options.mutate then Mutate.shuffleRegisters(proto) end
+        if options.shuffleBlocks then Mutate.shuffleBlocks(proto) end
+        if options.mutate then fused = Mutate.fuse(proto) end
+        -- Last: jump operands become states of the function's jump table.
+        if options.shuffleBlocks then Mutate.hideJumps(proto) end
     end
     layout = layout or Layout.new(usedOptional(proto), options, fused)
     -- The data format (digit base, hash constants, tag codes) changes per build.

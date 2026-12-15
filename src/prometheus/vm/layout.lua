@@ -2,7 +2,8 @@
 local opcodes = require('prometheus.vm.opcodes')
 local shuffle = require('prometheus.util').shuffle
 -- chunk and seal: a function's stub until its chunk is unpacked (vm/data.lua).
-local fields = {'code', 'constants', 'captures', 'params', 'vararg', 'maxRegister', 'children', 'chunk', 'seal'}
+-- jumps: the function's jump table (Vmify ShuffleBlocks).
+local fields = {'code', 'constants', 'captures', 'params', 'vararg', 'maxRegister', 'children', 'chunk', 'seal', 'jumps'}
 local Layout = {}
 Layout.__index = Layout
 
@@ -74,7 +75,8 @@ function Layout.new(include, options, fused)
     -- instruction keeps its second half's operands in operands2.
     local layout = setmetatable({opcodes = {}, ids = {}, aliases = {}, handlers = {},
         operands = shuffle({2, 3, 4, 5}), operands2 = shuffle({6, 7, 8, 9}),
-        mutate = options.mutate and true or false}, Layout)
+        mutate = options.mutate and true or false,
+        jumpTable = options.shuffleBlocks and true or false}, Layout)
     for i, slot in ipairs(slots) do
         slot.id = ids[i]
         layout.handlers[i] = slot

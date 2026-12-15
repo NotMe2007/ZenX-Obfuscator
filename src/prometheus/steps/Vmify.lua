@@ -21,6 +21,9 @@ Vmify.SettingsDescriptor = {
     -- a random dispatch tree, registers renumbered per function and a random
     -- set of fused instructions (two common instructions in one handler).
     Mutate = {type = "boolean", default = true},
+    -- Light control flow flattening inside the VM: each function's blocks in
+    -- a random order, every block ending in a jump, jumps through a table.
+    ShuffleBlocks = {type = "boolean", default = true},
 }
 
 function Vmify:init() end
@@ -30,6 +33,7 @@ function Vmify:apply(ast, pipeline)
     Progress.detail('compiling to VM code')
     return Emit.ast(Compiler:compile(ast), {
         aliases = self.Aliases, decoys = self.Decoys, mask = self.MaskOpcodes, mutate = self.Mutate,
+        shuffleBlocks = self.ShuffleBlocks,
     })
 end
 

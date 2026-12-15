@@ -36,11 +36,12 @@ their normal semantics.
 | `Decoys` | number | `12` | handlers that look real but are never used (`0..64`) |
 | `MaskOpcodes` | boolean | `true` | mix each opcode with its position and a key of its own function, so the same instruction is stored as a different number each time, and a number means something different in every function |
 | `Mutate` | boolean | `true` | a new VM every build: each handler is written one of several equal ways, the dispatch tree is split at random points, every function numbers its registers in its own random order, and a random set of instruction pairs that often follow each other become one instruction with one handler (fewer dispatches, so usually a little faster) |
+| `ShuffleBlocks` | boolean | `true` | light control flow flattening inside the VM: each function's code blocks are put in a random order (the first stays first), every block ends in a jump or a two-way branch, and jumps go through a per-function table of states in random order, so the code no longer reads top to bottom. Costs about 5% speed and 4% size |
 
 ## Example
 
 ```lua
-{ Name = "Vmify", Settings = { Aliases = 2, Decoys = 8, MaskOpcodes = true, Mutate = true } }
+{ Name = "Vmify", Settings = { Aliases = 2, Decoys = 8, MaskOpcodes = true, Mutate = true, ShuffleBlocks = true } }
 ```
 
 ## Evaluation order

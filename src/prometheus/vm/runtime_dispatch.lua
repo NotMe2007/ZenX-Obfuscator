@@ -59,6 +59,7 @@ local bodies = {
         R[a] = make(x, y, Env)
     ]==],
     JMP = [==[pc = a]==],
+    BRANCH = [==[x = R[a]; R[a] = nil; if x then pc = b else pc = c end]==],
     JFALSE = [==[x = R[a]; R[a] = nil; if not x then pc = b end]==],
     JTRUE = [==[x = R[a]; R[a] = nil; if x then pc = b end]==],
     ADD = [==[R[a] = R[b] + R[c]]==],
@@ -211,7 +212,31 @@ local VARIANTS = {
     RETURN2 = {"x, y = R[a], R[b]; return x, y"},
 }
 
-local function variant(name, mutate)
+-- With a jump table (Vmify ShuffleBlocks) a jump's operand is a state, and
+-- T (the function's jump table) gives the instruction it goes to.
+local JUMP_BODIES = {
+    JMP = {"pc = T[a]", "x = T[a]; pc = x"},
+    JFALSE = {
+        "x = R[a]; R[a] = nil; if not x then pc = T[b] end",
+        "x = R[a]; R[a] = nil; if x then else pc = T[b] end",
+        "x = R[a]; R[a] = nil; if x == nil or x == false then pc = T[b] end",
+    },
+    JTRUE = {
+        "x = R[a]; R[a] = nil; if x then pc = T[b] end",
+        "x = R[a]; R[a] = nil; if not x then else pc = T[b] end",
+    },
+    BRANCH = {
+        "x = R[a]; R[a] = nil; if x then pc = T[b] else pc = T[c] end",
+        "x = R[a]; R[a] = nil; if not x then pc = T[c] else pc = T[b] end",
+        "x = R[a]; R[a] = nil; pc = T[x and b or c]",
+    },
+}
+
+local function variant(name, mutate, jumpTable)
+    if jumpTable and JUMP_BODIES[name] then
+        local list = JUMP_BODIES[name]
+        return list[mutate and math.random(1, #list) or 1]
+    end
     local list = VARIANTS[name]
     if mutate and list then
         local pick = math.random(0, #list)
@@ -229,8 +254,8 @@ local function decoyBody(names)
 end
 
 -- One handler body, its operands renamed for the slot's operand order.
-local function handlerBody(name, perm, mutate)
-    local body = variant(name, mutate)
+local function handlerBody(name, perm, mutate, jumpTable)
+    local body = variant(name, mutate, jumpTable)
     assert(body, "Missing VM handler for opcode " .. tostring(name))
     if perm then body = renameOperands(reshape(body), perm) end
     return body
@@ -239,8 +264,8 @@ end
 -- A fused instruction runs its first handler, loads the second half's
 -- operands (stored in operands2) and runs the second handler.
 local function fusedBody(slot, layout)
-    local first = handlerBody(slot.first, slot.perm, layout.mutate)
-    local second = handlerBody(slot.second, slot.perm2, layout.mutate)
+    local first = handlerBody(slot.first, slot.perm, layout.mutate, layout.jumpTable)
+    local second = handlerBody(slot.second, slot.perm2, layout.mutate, layout.jumpTable)
     local order = {1, 2, 3, 4}
     if layout.mutate then shuffle(order) end
     local targets, reads = {}, {}
@@ -267,7 +292,7 @@ function M.build(layout)
             if slot.first then
                 body = fusedBody(slot, layout)
             elseif slot.name then
-                body = handlerBody(slot.name, slot.perm, layout.mutate)
+                body = handlerBody(slot.name, slot.perm, layout.mutate, layout.jumpTable)
             else
                 body = decoyBody(names)
                 if slot.perm then body = renameOperands(reshape(body), slot.perm) end

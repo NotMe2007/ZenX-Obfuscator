@@ -63,6 +63,8 @@ for _, seed in ipairs({1, 4, 17, 23, 99}) do
     for _, settings in ipairs({
         {}, {Mutate = true, Aliases = 1, Decoys = 0, MaskOpcodes = false},
         {Mutate = true, Aliases = 4, Decoys = 64, MaskOpcodes = true}, {Mutate = false},
+        {ShuffleBlocks = false}, {Mutate = false, ShuffleBlocks = true, MaskOpcodes = true},
+        {Mutate = false, ShuffleBlocks = false},
     }) do
         local got = {assert(loadstring(build(settings, seed)))()}
         assert(#got == #expected, 'result count changed')
@@ -137,4 +139,79 @@ distinct = 0
 for _ in pairs(texts) do distinct = distinct + 1 end
 assert(distinct == 3, 'mutated runtimes should differ')
 
-print('VM mutation (register shuffle, fused instructions, handler variants, dispatch tree) checks passed')
+-- 5. Block shuffle: the first block stays first, no block runs into the
+-- next one, every jump lands on a real instruction, and builds differ.
+local ENDS = {JMP = true, BRANCH = true, RETURN = true, TAILCALL = true}
+for _, n in ipairs({0, 1, 2, 3}) do
+    ENDS['RETURN' .. n], ENDS['TAILCALL' .. n] = true, true
+end
+local names = {}
+for name, id in pairs(opcodes) do if type(id) == 'number' then names[id] = name end end
+local function eachProto(p, fn)
+    fn(p)
+    for _, child in ipairs(p.children) do eachProto(child, fn) end
+end
+local orders = {}
+for _, seed in ipairs({1, 2, 3, 4}) do
+    math.randomseed(seed)
+    local p = compileProto(program)
+    local firsts = {}
+    eachProto(p, function(q) firsts[q] = q.code[1] end)
+    Mutate.shuffleBlocks(p)
+    local shape = {}
+    eachProto(p, function(q)
+        assert(q.code[1] == firsts[q], 'a function must start at its first block')
+        local leaders = {}
+        for pc, ins in ipairs(q.code) do
+            local name = names[ins[1]]
+            if name == 'JFALSE' or name == 'JTRUE' then
+                error('a conditional jump at the end of a block must become BRANCH')
+            elseif name == 'JMP' then
+                assert(q.code[ins[2]], 'jump past the code')
+                leaders[ins[2]] = true
+            elseif name == 'BRANCH' then
+                assert(q.code[ins[3]] and q.code[ins[4]], 'branch past the code')
+                leaders[ins[3]], leaders[ins[4]] = true, true
+            end
+        end
+        -- The instruction before a jump target never runs into it.
+        for target in pairs(leaders) do
+            if target > 1 then
+                assert(ENDS[names[q.code[target - 1][1]]], 'a block runs into a jump target')
+            end
+        end
+        for _, ins in ipairs(q.code) do shape[#shape + 1] = ins[1] end
+    end)
+    orders[table.concat(shape, ',')] = true
+    -- Jump table: operands are states, p.jumps[state] is the instruction.
+    Mutate.hideJumps(p)
+    eachProto(p, function(q)
+        local used = {}
+        for _, ins in ipairs(q.code) do
+            local name = names[ins[1]]
+            local slots = name == 'JMP' and {2} or name == 'BRANCH' and {3, 4} or {}
+            for _, slot in ipairs(slots) do
+                local target = q.jumps[ins[slot]]
+                assert(target and q.code[target], 'jump state without a target')
+                used[ins[slot]] = true
+            end
+        end
+        for state in ipairs(q.jumps) do assert(used[state], 'unused jump state') end
+    end)
+end
+distinct = 0
+for _ in pairs(orders) do distinct = distinct + 1 end
+assert(distinct == 4, 'each build should order blocks its own way')
+local layout = Layout.new(nil, {aliases = 2, decoys = 4, mask = true, mutate = true, shuffleBlocks = true})
+assert(layout.jumpTable, 'a ShuffleBlocks layout reads jumps from the table')
+local source = Runtime.build(layout)
+assert(loadstring((source:gsub('__PROTOTYPES__', '{}'))), 'jump table runtime must compile')
+
+-- 6. Two builds of a program with ShuffleBlocks put its blocks in different orders.
+local outputs = {}
+for _, seed in ipairs({5, 6}) do outputs[build({ShuffleBlocks = true}, seed)] = true end
+distinct = 0
+for _ in pairs(outputs) do distinct = distinct + 1 end
+assert(distinct == 2, 'builds should differ')
+
+print('VM mutation (register shuffle, fused instructions, handler variants, dispatch tree, block shuffle, jump table) checks passed')

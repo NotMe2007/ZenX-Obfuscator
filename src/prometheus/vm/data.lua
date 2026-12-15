@@ -361,7 +361,7 @@ function Data.encode(proto, layout, format)
             result[fields.maskAdd] = mask.add
         end
         result[fields.code] = code
-        for _, name in ipairs({'constants', 'captures', 'params', 'vararg', 'maxRegister'}) do
+        for _, name in ipairs({'constants', 'captures', 'params', 'vararg', 'maxRegister', 'jumps'}) do
             result[fields[name]] = value[name]
         end
         local info = {result = result, children = {}}
