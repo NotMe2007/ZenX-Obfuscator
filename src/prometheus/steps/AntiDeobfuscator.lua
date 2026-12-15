@@ -66,6 +66,11 @@ AntiDeobfuscator.SettingsDescriptor = {
         default = true,
         description = "Check debug.getinfo for 'mock' source"
     },
+    CheckSandbox = {
+        type = "boolean",
+        default = false,
+        description = "Behaviour checks against mock environments and env loggers: core builtins are real C functions, pcall/xpcall/error/select/getfenv/setfenv do exactly what they should, and game (when there is one) is a real Roblox Instance. Never flags a function just for being hooked. Off by default until tested on more executors"
+    },
     Obfuscate = {
         type = "boolean",
         default = true,
@@ -96,11 +101,76 @@ function AntiDeobfuscator:apply(ast, pipeline)
     local code = [[
 do
     local _ANTI_DEOB_DETECTED = false
+    local _ANTI_DEOB_RAN = ]] .. (self.CheckSandbox and "false" or "true") .. [[
+
     local _ANTI_DEOB_CRASH = function() ]] .. crashCode .. [[ end
     
     -- Wrap in pcall to prevent errors from stopping checks
+    -- (with CheckSandbox, a stub pcall that never calls it counts as detected)
     pcall(function()
+        _ANTI_DEOB_RAN = true
 ]];
+
+    -- ZenX: sandbox checks. They test what core functions do, never whether a
+    -- function is hooked (executors hook on purpose, and keep hooks native).
+    -- A check that errors is skipped by the pcall, so it can only miss, never
+    -- flag a real run.
+    if self.CheckSandbox then
+        code = code .. [[
+        do
+            local _debug = debug
+            local _info = _debug and _debug.info
+            local _getinfo = _debug and _debug.getinfo
+            -- Real Lua, LuaJIT and Luau builtins are C functions; a mock
+            -- environment or env logger writes its copies in plain Lua.
+            local function _native(f)
+                if type(f) ~= "function" then return false end
+                if type(_info) == "function" then return _info(f, "s") == "[C]" end
+                if type(_getinfo) == "function" then
+                    local _i = _getinfo(f, "S")
+                    return type(_i) ~= "table" or _i.what == "C"
+                end
+                return true
+            end
+            local _s, _t, _m = string, table, math
+            local _core = {pcall, xpcall, error, select, type, rawget, setmetatable,
+                _s.byte, _s.char, _s.sub, _t.concat, _m.floor}
+            for _i = 1, 12 do
+                if not _native(_core[_i]) then _ANTI_DEOB_DETECTED = true end
+            end
+            -- pcall, xpcall and error hand back the exact error object.
+            local _e = {}
+            local _ok, _got = pcall(error, _e)
+            if _ok ~= false or _got ~= _e then _ANTI_DEOB_DETECTED = true end
+            local _calls, _seen = 0, nil
+            _ok, _got = xpcall(function() error(_e) end, function(m)
+                _calls = _calls + 1
+                _seen = m
+                return m
+            end)
+            if _ok ~= false or _got ~= _e or _seen ~= _e or _calls ~= 1 then _ANTI_DEOB_DETECTED = true end
+            -- select counts nils, pcall returns every value.
+            if select("#", nil, nil, nil) ~= 3 or select("#", pcall(type, nil)) ~= 2 then
+                _ANTI_DEOB_DETECTED = true
+            end
+            -- getfenv and setfenv round-trip on a fresh function (Lua 5.1, Luau).
+            -- Only a new table is used, so the script's own environment stays
+            -- as it was (Luau keeps its fast paths).
+            if getfenv and setfenv then
+                local _f, _env = function() end, {}
+                if setfenv(_f, _env) ~= _f or getfenv(_f) ~= _env then _ANTI_DEOB_DETECTED = true end
+            end
+            -- Roblox: game is a real Instance, and a made-up member errors.
+            if game ~= nil then
+                if type(game) ~= "userdata" or type(typeof) ~= "function" or typeof(game) ~= ]] .. makeStr("Instance") .. [[ then
+                    _ANTI_DEOB_DETECTED = true
+                end
+                local _found = pcall(function() return game[]] .. makeStr(RandomStrings.randomString(16)) .. [[] end)
+                if _found then _ANTI_DEOB_DETECTED = true end
+            end
+        end
+]];
+    end
 
     -- Check 1: Fake PlaceId
     if self.CheckPlaceId then
@@ -203,7 +273,7 @@ do
     end)
     
     -- Crash if detected
-    if _ANTI_DEOB_DETECTED then
+    if _ANTI_DEOB_DETECTED or not _ANTI_DEOB_RAN then
         _ANTI_DEOB_CRASH()
     end
     
