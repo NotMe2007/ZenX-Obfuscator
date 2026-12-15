@@ -2,6 +2,8 @@
 
 Prometheus ships with these preset names in `src/presets.lua`:
 
+- `Roblox`
+- `RobloxVM`
 - `Minify`
 - `Weak`
 - `Cff` (standalone control flow flattening)
@@ -36,6 +38,22 @@ This test-oriented preset runs one `Cff` control flow flattening step.
 ## Vmify
 
 This test-oriented preset compiles the input to the register VM with one `Vmify` step.
+
+## RobloxVM
+
+For Roblox (Luau) scripts that should run inside the VM. Same VM and tamper
+lock as `Medium`, without the `Cff` pass around the VM and with less junk
+code, so output is smaller and starts faster. VM speed is the same as Medium.
+
+Steps:
+
+1. `AntiDeobfuscator` (`CrashMode = "loop"`)
+2. `JunkCode` (`Density = 0.1`, `MaxPerBlock = 1`)
+3. `Vmify` (`Aliases = 2`, `Decoys = 8`, `MaskOpcodes = true`)
+4. `EncryptStrings` (`HoistVmStrings = true`)
+5. `AntiTamper` (`UseDebug = false`)
+6. `ConstantArray`
+7. `WrapInFunction`
 
 ## Medium
 
@@ -78,7 +96,7 @@ In `Strong`, `Vmify` compiles the input first, then `Cff` flattens control flow 
 
 ## Choosing quickly
 
-- Start with `Medium`.
+- Start with `Medium` (or `Roblox` / `RobloxVM` for Roblox scripts).
 - Move to `Strong` only after benchmarking your runtime path.
 - Use `Minify` when you want readability reduction only through compression/renaming style behavior.
 - Use `Cff` and `Vmify` to exercise either step on its own in a custom pipeline.

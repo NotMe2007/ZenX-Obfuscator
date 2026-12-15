@@ -108,6 +108,7 @@ luajit ./cli.lua --preset Roblox --LuaU ./myscript.lua
 | Preset | What it does | When to use it |
 |---|---|---|
 | **Roblox** | Adds fake code paths, encrypts all strings into a shuffled list, writes numbers as math and wraps the script. Fast, small. | **Start here** for Roblox scripts. |
+| **RobloxVM** | Turns your code into our custom VM (different every time) with the tamper lock, encrypted strings and anti-deobfuscator, but without the flattened code and extra junk Medium adds. Roblox can't load real bytecode, so this is the "bytecode" option. | VM protection for Roblox hubs: smaller and starts faster than Medium. |
 | **Minify** | Renames variables and removes spaces. No real protection. | You only want a smaller file. |
 | **Weak** | Adds fake code paths, then scrambles the order your code runs in (control flow flattening), hides strings and writes numbers as math. | Light protection. |
 | **Medium** | Turns your code (with fake code paths mixed in) into a custom VM that's different every time, with the tamper lock, plus string encryption, anti-tamper, anti-deobfuscator, flattened code and number tricks. | Good protection. |
@@ -118,10 +119,10 @@ Every preset is tested on real Luau (the language Roblox uses) with Roblox-style
 ### What makes it hard to crack
 
 - **Fake code paths (all presets except Minify).** Every function gets extra branches that look like they depend on a changing number, but they never run (or always run) because of math rules. Someone reading the code, or a tool, has to work out which parts are real.
-- **A different VM every time (Medium, Strong).** Each instruction type gets several opcode numbers, each one reading its operands in a different order, plus handlers for numbers that are never used. Opcodes are also mixed with their position in the code, so the same instruction looks different every time it appears. Tools made for the original Prometheus VM don't fit this one.
-- **Tamper lock (Medium, Strong).** See below.
+- **A different VM every time (RobloxVM, Medium, Strong).** Each instruction type gets several opcode numbers, each one reading its operands in a different order, plus handlers for numbers that are never used. Opcodes are also mixed with their position in the code, so the same instruction looks different every time it appears. Tools made for the original Prometheus VM don't fit this one.
+- **Tamper lock (RobloxVM, Medium, Strong).** See below.
 
-### Tamper lock (Medium, Strong)
+### Tamper lock (RobloxVM, Medium, Strong)
 
 The protected code checks itself when it starts. If someone edits it, or cuts out a piece (like a key check), the script refuses to run instead of running without that piece. The check is not a single `if` that can be deleted: the whole program only decodes correctly when nothing was changed.
 
@@ -146,7 +147,7 @@ Use `lua` (or `lua5.1`, `lua5.4`) instead of `luajit` if that's what you install
 
 | Option | What it does |
 |---|---|
-| `--preset <name>` | `Roblox`, `Minify`, `Weak`, `Medium` or `Strong`. Without it, `Minify` is used. |
+| `--preset <name>` | `Roblox`, `RobloxVM`, `Minify`, `Weak`, `Medium` or `Strong`. Without it, `Minify` is used. |
 | `--LuaU` | Your script is Roblox Luau (types, backtick strings, `continue`, `+=`, `//` and so on). |
 | `--Lua51` | Your script is normal Lua 5.1. |
 | `--out <file>` | Where to save the result. Default: `<name>.obfuscated.lua` next to the original. |
@@ -165,7 +166,7 @@ Use `lua` (or `lua5.1`, `lua5.4`) instead of `luajit` if that's what you install
 
 **The obfuscated script errors in Roblox**: try the **Roblox** preset first. If only a heavier preset breaks, please open an issue (see below) with the error, that's a bug we want to fix.
 
-**A Medium/Strong script errors right at the start** (like `attempt to index nil` or `attempt to compare nil with number`): the protected code was changed after obfuscating (the tamper lock stopped it). Use the original output file again, and make sure nothing (like an editor or a paste site) changed it.
+**A RobloxVM/Medium/Strong script errors right at the start** (like `attempt to index nil` or `attempt to compare nil with number`): the protected code was changed after obfuscating (the tamper lock stopped it). Use the original output file again, and make sure nothing (like an editor or a paste site) changed it.
 
 **My problem isn't here**: open an [issue](https://github.com/NotMe2007/ZenX-Obfuscator/issues) and include your script (or a small piece that shows the problem), the preset you used, and the full error text. Please report problems with this fork **here**, not to the original Prometheus project.
 
@@ -176,7 +177,7 @@ Use `lua` (or `lua5.1`, `lua5.4`) instead of `luajit` if that's what you install
 This fork is based on Prometheus as of [commit a98c501](https://github.com/prometheus-lua/Prometheus/tree/a98c501) (November 2026), with its register VM and control flow flattening. Changes made in this fork:
 
 - **Full Luau syntax.** Type annotations, generics, `type` / `export type` / `type function`, `::` casts, backtick strings (`` `hi {name}` ``), floor division `//` and `//=`, `const`, function attributes like `@native`, and generalized iteration (`for k, v in someTable do`). Types are dropped, everything else keeps working the same. Tests: `tests/luau/`.
-- **Tamper lock** in the VM (Medium, Strong, and the Vmify step): see [Tamper lock](#tamper-lock-medium-strong). Test: `tests/luau/tamper_check.lua`.
+- **Tamper lock** in the VM (RobloxVM, Medium, Strong, and the Vmify step): see [Tamper lock](#tamper-lock-robloxvm-medium-strong). Test: `tests/luau/tamper_check.lua`.
 - **New `JunkCode` step** (`src/prometheus/steps/JunkCode.lua`): fake branches behind conditions that never (or always) hold, in every preset except Minify. Settings `Density` and `MaxPerBlock`. Test: `tests/harness/junk-code.lua`.
 - **Scrambled VM:** the Vmify step has new settings `Aliases` (several opcode numbers per instruction type, each with its own operand order), `Decoys` (handlers that are never used) and `MaskOpcodes` (opcodes mixed with their position). Test: `tests/harness/vm-polymorph.lua`.
 - **Packed VM data:** the VM's data is stored as one string of digits (with a shuffled alphabet) instead of thousands of small tables, and small numbers use a smaller lock. A 15-line script on Medium went from about 285 KB to about 130 KB. The decoder is not flattened by the Cff step in Medium, so big scripts start fast (a 300-button hub: about 0.7 s instead of 2.7 s).

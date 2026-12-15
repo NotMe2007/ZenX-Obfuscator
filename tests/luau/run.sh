@@ -12,7 +12,7 @@ ITER=${1:-1}
 shift || true
 PRESETS=("$@")
 if [ ${#PRESETS[@]} -eq 0 ]; then
-	PRESETS=(Minify Roblox Weak Medium Strong Vmify Cff)
+	PRESETS=(Minify Roblox RobloxVM Weak Medium Strong Vmify Cff)
 fi
 OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT

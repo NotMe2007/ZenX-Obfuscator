@@ -33,6 +33,37 @@ return {
 		},
 	},
 
+	-- RobloxVM: our VM for Roblox (Luau) scripts. The code runs inside a
+	-- custom VM that is different every build, with the tamper lock and
+	-- encrypted strings. Lighter than Medium (no flattened code around the
+	-- VM, less junk code), so hubs start faster and the file is smaller.
+	-- Roblox can't load real bytecode, so this is the "bytecode" option.
+	["RobloxVM"] = {
+		LuaVersion = "LuaU",
+		VarNamePrefix = "",
+		NameGenerator = "MangledShuffled",
+		PrettyPrint = false,
+		Seed = 0,
+		Steps = {
+			{ Name = "AntiDeobfuscator", Settings = { CrashMode = "loop" } },
+			{ Name = "JunkCode", Settings = { Density = 0.1, MaxPerBlock = 1 } },
+			{ Name = "Vmify", Settings = { Aliases = 2, Decoys = 8, MaskOpcodes = true } },
+			{ Name = "EncryptStrings", Settings = { HoistVmStrings = true } },
+			{ Name = "AntiTamper", Settings = { UseDebug = false } },
+			{
+				Name = "ConstantArray",
+				Settings = {
+					Threshold = 1,
+					StringsOnly = true,
+					Shuffle = true,
+					Rotate = true,
+					LocalWrapperThreshold = 0,
+				},
+			},
+			{ Name = "WrapInFunction", Settings = {} },
+		},
+	},
+
 	-- Minifies your code. Does not obfuscate it. No performance loss.
 	["Minify"] = {
 		LuaVersion = "Lua51",

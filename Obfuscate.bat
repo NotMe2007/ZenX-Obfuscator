@@ -61,13 +61,15 @@ echo    2 = Minify  - only shortens names and removes spaces, no real protection
 echo    3 = Weak    - fake code + scrambled code order + hidden strings
 echo    4 = Medium  - custom VM + tamper lock, bigger file
 echo    5 = Strong  - strongest, biggest and slowest
+echo    6 = RobloxVM - custom VM + tamper lock for Roblox, lighter and faster to start than Medium
 echo.
-choice /c 12345 /n /m " Press 1, 2, 3, 4 or 5: "
+choice /c 123456 /n /m " Press 1, 2, 3, 4, 5 or 6: "
 set "PRESET=Roblox"
 if errorlevel 2 set "PRESET=Minify"
 if errorlevel 3 set "PRESET=Weak"
 if errorlevel 4 set "PRESET=Medium"
 if errorlevel 5 set "PRESET=Strong"
+if errorlevel 6 set "PRESET=RobloxVM"
 
 set /a OK=0
 set /a FAILED=0

@@ -30,7 +30,7 @@ print("secret feature unlocked")
 ]])
 
 local failures = 0
-for _, preset in ipairs({"Vmify", "Medium", "Strong"}) do
+for _, preset in ipairs({"Vmify", "RobloxVM", "Medium", "Strong"}) do
 	local status = os.execute(LUA .. " cli.lua --nocolors --LuaU --preset " .. preset .. " --out " .. obf .. " " .. src .. " > /dev/null")
 	assert(status == 0 or status == true, "obfuscation failed for preset " .. preset)
 	local code = read(obf)
