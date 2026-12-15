@@ -110,6 +110,47 @@ function Unparser:whitespace(ws)
 end
 
 -- Lexical checks must see rendered characters, not private provenance tags.
+-- How tightly an expression binds, for deciding where parentheses go. A
+-- negative number literal is written with a leading "-", so it binds like
+-- unary minus: (-2)^2 must keep its parentheses.
+local NEGATE_PRECEDENCE = Ast.astKindExpressionToNumber(AstKind.NegateExpression)
+local function precedence(node)
+	if node.kind == AstKind.NumberExpression then
+		local value = node.value
+		if type(value) == "number" and (value < 0 or (value == 0 and 1 / value < 0)) then
+			return NEGATE_PRECEDENCE
+		end
+		if type(value) == "string" and value:sub(1, 1) == "-" then
+			return NEGATE_PRECEDENCE
+		end
+	end
+	return Ast.astKindExpressionToNumber(node.kind)
+end
+
+-- Parentheses from the source only change what a call or "..." means: (f())
+-- and (...) keep just the first value. Everywhere else the rules below add
+-- the parentheses an expression needs, so writing the source ones as well
+-- gave doubled ones like ((a+b)) (upstream issue #85).
+local KEEPS_SOURCE_PARENS = {
+	[AstKind.FunctionCallExpression] = true,
+	[AstKind.PassSelfFunctionCallExpression] = true,
+	[AstKind.VarargExpression] = true,
+}
+
+-- The same expression without its source parentheses, for places that wrap
+-- it in parentheses anyway.
+local function withoutSourceParens(node)
+	if not node.isParenthesizedExpression then
+		return node
+	end
+	local unwrapped = {}
+	for k, v in pairs(node) do
+		unwrapped[k] = v
+	end
+	unwrapped.isParenthesizedExpression = nil
+	return unwrapped
+end
+
 function Unparser:edge(text, last)
 	if self._sourceSpans then
 		local pattern = last and '%z[^%z]*%z$' or '^%z[^%z]*%z'
@@ -360,7 +401,7 @@ function Unparser:unparseStatement(statement, tabbing)
 	-- Function Call Statement
 	elseif(statement.kind == AstKind.FunctionCallStatement) then
 		if not (statement.base.kind == AstKind.IndexExpression or statement.base.kind == AstKind.VariableExpression or statement.base.kind == AstKind.GlobalVariableExpression) then
-			push("(", self:unparseExpression(statement.base, tabbing), ")");
+			push("(", self:unparseExpression(withoutSourceParens(statement.base), tabbing), ")");
 		else
 			push(self:unparseExpression(statement.base, tabbing));
 		end
@@ -376,7 +417,7 @@ function Unparser:unparseStatement(statement, tabbing)
 	-- Pass Self Function Call Statement
 	elseif(statement.kind == AstKind.PassSelfFunctionCallStatement) then
 		if not (statement.base.kind == AstKind.IndexExpression or statement.base.kind == AstKind.VariableExpression or statement.base.kind == AstKind.GlobalVariableExpression) then
-			push("(", self:unparseExpression(statement.base, tabbing), ")");
+			push("(", self:unparseExpression(withoutSourceParens(statement.base), tabbing), ")");
 		else
 			push(self:unparseExpression(statement.base, tabbing));
 		end
@@ -441,13 +482,8 @@ function Unparser:unparseStatement(statement, tabbing)
 end
 
 function Unparser:unparseExpression(expression, tabbing)
-	if expression.isParenthesizedExpression then
-		local unwrapped = {}
-		for k, v in pairs(expression) do
-			unwrapped[k] = v
-		end
-		unwrapped.isParenthesizedExpression = nil
-		return "(" .. self:unparseExpression(unwrapped, tabbing) .. ")"
+	if expression.isParenthesizedExpression and KEEPS_SOURCE_PARENS[expression.kind] then
+		return "(" .. self:unparseExpression(withoutSourceParens(expression), tabbing) .. ")"
 	end
 
 	local parts = {};
@@ -513,20 +549,27 @@ function Unparser:unparseExpression(expression, tabbing)
 
 	local k = AstKind.OrExpression;
 	if(expression.kind == k) then
+		-- "or" binds loosest; only an if-expression needs parentheses here.
 		local lhs = self:unparseExpression(expression.lhs, tabbing);
+		if(precedence(expression.lhs) > Ast.astKindExpressionToNumber(k)) then
+			lhs = "(" .. lhs .. ")";
+		end
 		local rhs = self:unparseExpression(expression.rhs, tabbing);
+		if(precedence(expression.rhs) > Ast.astKindExpressionToNumber(k)) then
+			rhs = "(" .. rhs .. ")";
+		end
 		return lhs .. self:whitespaceIfNeeded2(lhs) .. "or" .. self:whitespaceIfNeeded(rhs) .. rhs;
 	end
 
 	k = AstKind.AndExpression;
 	if(expression.kind == k) then
 		local lhs = self:unparseExpression(expression.lhs, tabbing);
-		if(Ast.astKindExpressionToNumber(expression.lhs.kind) >= Ast.astKindExpressionToNumber(k)) then
+		if(precedence(expression.lhs) >= Ast.astKindExpressionToNumber(k)) then
 			lhs = "(" .. lhs .. ")";
 		end
 
 		local rhs = self:unparseExpression(expression.rhs, tabbing);
-		if(Ast.astKindExpressionToNumber(expression.rhs.kind) >= Ast.astKindExpressionToNumber(k)) then
+		if(precedence(expression.rhs) >= Ast.astKindExpressionToNumber(k)) then
 			rhs = "(" .. rhs .. ")";
 		end
 
@@ -546,12 +589,12 @@ function Unparser:unparseExpression(expression, tabbing)
 	if op then
 		k = expression.kind
 		local lhs = self:unparseExpression(expression.lhs, tabbing);
-		if(Ast.astKindExpressionToNumber(expression.lhs.kind) >= Ast.astKindExpressionToNumber(k)) then
+		if(precedence(expression.lhs) >= Ast.astKindExpressionToNumber(k)) then
 			lhs = "(" .. lhs .. ")";
 		end
 
 		local rhs = self:unparseExpression(expression.rhs, tabbing);
-		if(Ast.astKindExpressionToNumber(expression.rhs.kind) >= Ast.astKindExpressionToNumber(k)) then
+		if(precedence(expression.rhs) >= Ast.astKindExpressionToNumber(k)) then
 			rhs = "(" .. rhs .. ")";
 		end
 
@@ -561,12 +604,12 @@ function Unparser:unparseExpression(expression, tabbing)
 	k = AstKind.StrCatExpression
 	if expression.kind == k then
 		local lhs = self:unparseExpression(expression.lhs, tabbing)
-		if Ast.astKindExpressionToNumber(expression.lhs.kind) >= Ast.astKindExpressionToNumber(k) then
+		if precedence(expression.lhs) >= Ast.astKindExpressionToNumber(k) then
 			lhs = "(" .. lhs .. ")"
 		end
 
 		local rhs = self:unparseExpression(expression.rhs, tabbing)
-		if Ast.astKindExpressionToNumber(expression.rhs.kind) >= Ast.astKindExpressionToNumber(k) then
+		if precedence(expression.rhs) >= Ast.astKindExpressionToNumber(k) then
 			rhs = "(" .. rhs .. ")"
 		end
 
@@ -591,12 +634,12 @@ function Unparser:unparseExpression(expression, tabbing)
 	if op then
 		k = expression.kind
 		local lhs = self:unparseExpression(expression.lhs, tabbing);
-		if(Ast.astKindExpressionToNumber(expression.lhs.kind) >= Ast.astKindExpressionToNumber(k)) then
+		if(precedence(expression.lhs) >= Ast.astKindExpressionToNumber(k)) then
 			lhs = "(" .. lhs .. ")";
 		end
 
 		local rhs = self:unparseExpression(expression.rhs, tabbing);
-		if(Ast.astKindExpressionToNumber(expression.rhs.kind) >= Ast.astKindExpressionToNumber(k)) then
+		if(precedence(expression.rhs) >= Ast.astKindExpressionToNumber(k)) then
 			rhs = "(" .. rhs .. ")";
 		end
 
@@ -611,7 +654,7 @@ function Unparser:unparseExpression(expression, tabbing)
 	k = AstKind.NotExpression;
 	if(expression.kind == k) then
 		local rhs = self:unparseExpression(expression.rhs, tabbing);
-		if(Ast.astKindExpressionToNumber(expression.rhs.kind) >= Ast.astKindExpressionToNumber(k)) then
+		if(precedence(expression.rhs) >= Ast.astKindExpressionToNumber(k)) then
 			rhs = "(" .. rhs .. ")";
 		end
 
@@ -621,7 +664,7 @@ function Unparser:unparseExpression(expression, tabbing)
 	k = AstKind.NegateExpression;
 	if(expression.kind == k) then
 		local rhs = self:unparseExpression(expression.rhs, tabbing);
-		if(Ast.astKindExpressionToNumber(expression.rhs.kind) >= Ast.astKindExpressionToNumber(k)) then
+		if(precedence(expression.rhs) >= Ast.astKindExpressionToNumber(k)) then
 			rhs = "(" .. rhs .. ")";
 		end
 
@@ -635,7 +678,7 @@ function Unparser:unparseExpression(expression, tabbing)
 	k = AstKind.LenExpression;
 	if(expression.kind == k) then
 		local rhs = self:unparseExpression(expression.rhs, tabbing);
-		if(Ast.astKindExpressionToNumber(expression.rhs.kind) >= Ast.astKindExpressionToNumber(k)) then
+		if(precedence(expression.rhs) >= Ast.astKindExpressionToNumber(k)) then
 			rhs = "(" .. rhs .. ")";
 		end
 
@@ -644,9 +687,12 @@ function Unparser:unparseExpression(expression, tabbing)
 
 	k = AstKind.IndexExpression;
 	if(expression.kind == k or expression.kind == AstKind.AssignmentIndexing) then
-		local base = self:unparseExpression(expression.base, tabbing);
-		if(expression.base.kind == AstKind.VarargExpression or Ast.astKindExpressionToNumber(expression.base.kind) > Ast.astKindExpressionToNumber(k) or expression.base.kind == AstKind.StringExpression or expression.base.kind == AstKind.NumberExpression or expression.base.kind == AstKind.NilExpression) then
-			base = "(" .. base .. ")";
+		local baseKind = expression.base.kind;
+		local base;
+		if(baseKind == AstKind.VarargExpression or precedence(expression.base) > Ast.astKindExpressionToNumber(k) or baseKind == AstKind.StringExpression or baseKind == AstKind.NumberExpression or baseKind == AstKind.NilExpression or baseKind == AstKind.BooleanExpression) then
+			base = "(" .. self:unparseExpression(withoutSourceParens(expression.base), tabbing) .. ")";
+		else
+			base = self:unparseExpression(expression.base, tabbing);
 		end
 
 		-- Identifier Indexing e.g: x.y instead of x["y"];
@@ -662,7 +708,7 @@ function Unparser:unparseExpression(expression, tabbing)
 	k = AstKind.FunctionCallExpression;
 	if(expression.kind == k) then
 		if not (expression.base.kind == AstKind.IndexExpression or expression.base.kind == AstKind.VariableExpression or expression.base.kind == AstKind.GlobalVariableExpression) then
-			push("(", self:unparseExpression(expression.base, tabbing), ")");
+			push("(", self:unparseExpression(withoutSourceParens(expression.base), tabbing), ")");
 		else
 			push(self:unparseExpression(expression.base, tabbing));
 		end
@@ -680,7 +726,7 @@ function Unparser:unparseExpression(expression, tabbing)
 	k = AstKind.PassSelfFunctionCallExpression;
 	if(expression.kind == k) then
 		if not (expression.base.kind == AstKind.IndexExpression or expression.base.kind == AstKind.VariableExpression or expression.base.kind == AstKind.GlobalVariableExpression) then
-			push("(", self:unparseExpression(expression.base, tabbing), ")");
+			push("(", self:unparseExpression(withoutSourceParens(expression.base), tabbing), ")");
 		else
 			push(self:unparseExpression(expression.base, tabbing));
 		end
@@ -760,18 +806,26 @@ function Unparser:unparseExpression(expression, tabbing)
 	if (self.luaVersion == LuaVersion.LuaU) then
 		k = AstKind.IfElseExpression
 		if(expression.kind == k) then
+			-- A nested if-expression keeps parentheses so it reads the same.
+			local function part(node)
+				local text = self:unparseExpression(node, tabbing);
+				if node.kind == k then
+					return "(" .. text .. ")";
+				end
+				return text;
+			end
 			push("if ");
-			push(self:unparseExpression(expression.condition));
+			push(part(expression.condition));
 			push(" then ");
-			push(self:unparseExpression(expression.true_value));
-			for _, elseifexp in pairs(expression.elseifs) do
+			push(part(expression.true_value));
+			for _, elseifexp in ipairs(expression.elseifs) do
 				push(" elseif ");
-				push(self:unparseExpression(elseifexp.condition));
+				push(part(elseifexp.condition));
 				push(" then ");
-				push(self:unparseExpression(elseifexp.value));
+				push(part(elseifexp.value));
 			end
 			push(" else ");
-			push(self:unparseExpression(expression.false_value));
+			push(part(expression.false_value));
 			return joinParts(parts);
 		end
 	end
