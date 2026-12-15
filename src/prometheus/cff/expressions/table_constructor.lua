@@ -29,8 +29,14 @@ return function(self, expression, funcDepth, numReturns)
                         table.insert(entryRegs, reg);
                     end
                 else
-                    local keyReg = self:compileExpression(entry.key, funcDepth, 1)[1];
-                    local valReg = self:compileExpression(entry.value, funcDepth, 1)[1];
+                    local keyReg, valReg;
+                    if self:readsLate(entry.key, funcDepth) then
+                        valReg = self:compileExpression(entry.value, funcDepth, 1)[1];
+                        keyReg = self:compileExpression(entry.key, funcDepth, 1)[1];
+                    else
+                        keyReg = self:compileExpression(entry.key, funcDepth, 1)[1];
+                        valReg = self:compileExpression(entry.value, funcDepth, 1)[1];
+                    end
                     table.insert(entries, Ast.KeyedTableEntry(self:register(keyReg), self:register(valReg)));
                     table.insert(entryRegs, valReg);
                     table.insert(entryRegs, keyReg);

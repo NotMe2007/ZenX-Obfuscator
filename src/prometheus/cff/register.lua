@@ -54,6 +54,14 @@ return function(Compiler)
         return id;
     end
 
+    -- A local of this function is read when the operation runs, like Lua
+    -- does with registers: in `x + f()`, `x[f()]` or `t[x] = f()` a change f
+    -- makes to x is seen. Callers compile these operands last.
+    function Compiler:readsLate(expression, funcDepth)
+        return expression.kind == Ast.AstKind.VariableExpression
+            and self.scopeFunctionDepths[expression.scope] == funcDepth;
+    end
+
     function Compiler:isUpvalue(scope, id)
         return self.upvalVars[scope] and self.upvalVars[scope][id];
     end

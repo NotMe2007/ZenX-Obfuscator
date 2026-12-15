@@ -125,6 +125,14 @@ function Compiler:capture(scope, id)
     return index
 end
 
+-- A local of this function lives in a register, and Lua reads such an operand
+-- when the instruction runs: in `x + f()`, `t[x] = f()` or `x[f()]` a change
+-- f makes to x is seen. Callers compile these operands last.
+function Compiler:readsLate(node)
+    return node.kind == 'VariableExpression' and not node.scope.isGlobal
+        and self.analysis.owners[node.scope] == self.owner
+end
+
 function Compiler:readVariable(scope, id)
     local register = self:alloc()
     if scope.isGlobal then

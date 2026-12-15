@@ -56,8 +56,14 @@ return function(self, node)
 				end
 			end
 		else
-			local key = self:expression(entry.key, 1)[1]
-			local value = self:expression(entry.value, 1)[1]
+			local key, value
+			if self:readsLate(entry.key) then
+				value = self:expression(entry.value, 1)[1]
+				key = self:expression(entry.key, 1)[1]
+			else
+				key = self:expression(entry.key, 1)[1]
+				value = self:expression(entry.value, 1)[1]
+			end
 			self:emit("SETTABLE", tableReg, key, value)
 			self:free(value)
 			self:free(key)

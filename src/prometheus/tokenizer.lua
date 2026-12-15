@@ -134,6 +134,7 @@ function Tokenizer:new(settings)
 		NumberCharsLookup = lookupify(conventions.NumberChars),
 		Keywords = conventions.Keywords,
 		KeywordsLookup = lookupify(conventions.Keywords),
+		ContextualKeywordsLookup = lookupify(conventions.ContextualKeywords or {}),
 		BinaryNumberChars = conventions.BinaryNumberChars,
 		BinaryNumberCharsLookup = lookupify(conventions.BinaryNumberChars);
 		BinaryNums = conventions.BinaryNums,
@@ -313,24 +314,63 @@ local function int(self, chars, seperators)
 	return table.concat(buffer);
 end
 
+-- The value of a 0x / 0b literal like Luau reads it: the exact number rounded
+-- once to a double, and 2^64 for anything that does not fit in 64 bits.
+-- tonumber(s, 16) wraps around past 2^63 on Lua 5.3+ and can round twice.
+local HEX_BITS = {}
+for i = 0, 15 do
+	local bits = ""
+	for b = 3, 0, -1 do bits = bits .. (math.floor(i / 2 ^ b) % 2 == 1 and "1" or "0") end
+	HEX_BITS[string.format("%x", i)] = bits
+end
+local function radixValue(digits, base)
+	local bits = base == 2 and digits or (digits:lower():gsub(".", HEX_BITS))
+	bits = bits:gsub("^0+", "")
+	if #bits <= 53 then
+		return tonumber(digits, base) or 0
+	end
+	if #bits > 64 then
+		return 2 ^ 64
+	end
+	-- round to nearest, ties to even, on the 53 bits a double keeps
+	local mantissa = tonumber(bits:sub(1, 53), 2)
+	local guard = bits:sub(54, 54) == "1"
+	local sticky = bits:find("1", 55, true) ~= nil
+	if guard and (sticky or mantissa % 2 == 1) then
+		mantissa = mantissa + 1
+	end
+	return mantissa * 2.0 ^ (#bits - 53)
+end
+
 -- Lex the next token as a Number
 function Tokenizer:number()
 	local startPos = self.index;
 	local source = expect(self, setmetatable({["."] = true}, {__index = self.NumberCharsLookup}));
 
 	if source == "0" then
-		if self.BinaryNums and is(self, lookupify(self.BinaryNums)) then
-			self.index = self.index + 1;
-			source = int(self, self.BinaryNumberCharsLookup, lookupify(self.DecimalSeperators or {}));
-			local value = tonumber(source, 2);
-			return token(self, startPos, Tokenizer.TokenKind.Number, value);
+		-- Luau also allows "_" before the radix letter: 0_x_FF, 0_b_10
+		local separators = lookupify(self.DecimalSeperators or {});
+		local radixAt = self.index;
+		while separators[peek(self, radixAt - self.index)] do
+			radixAt = radixAt + 1;
+		end
+		local radixChar = peek(self, radixAt - self.index);
+		if self.BinaryNums and lookupify(self.BinaryNums)[radixChar] then
+			self.index = radixAt + 1;
+			source = int(self, self.BinaryNumberCharsLookup, separators);
+			if source == "" then
+				logger:error(generateError(self, "Malformed number: no digits after the 0b"));
+			end
+			return token(self, startPos, Tokenizer.TokenKind.Number, radixValue(source, 2));
 		end
 
-		if self.HexadecimalNums and is(self, lookupify(self.HexadecimalNums)) then
-			self.index = self.index + 1;
-			source = int(self, self.HexNumberCharsLookup, lookupify(self.DecimalSeperators or {}));
-			local value = tonumber(source, 16);
-			return token(self, startPos, Tokenizer.TokenKind.Number, value);
+		if self.HexadecimalNums and lookupify(self.HexadecimalNums)[radixChar] then
+			self.index = radixAt + 1;
+			source = int(self, self.HexNumberCharsLookup, separators);
+			if source == "" then
+				logger:error(generateError(self, "Malformed number: no digits after the 0x"));
+			end
+			return token(self, startPos, Tokenizer.TokenKind.Number, radixValue(source, 16));
 		end
 	end
 
@@ -369,7 +409,7 @@ function Tokenizer:ident()
 		table.insert(sourceAddContent, get(self))
 	end
 	source = table.concat(sourceAddContent)
-	if(self.KeywordsLookup[source]) then
+	if(self.KeywordsLookup[source] and not self.ContextualKeywordsLookup[source]) then
 		return token(self, startPos, Tokenizer.TokenKind.Keyword, source);
 	end
 

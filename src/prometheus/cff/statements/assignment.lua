@@ -26,12 +26,15 @@ return function(self, statement, funcDepth)
         return reg;
     end
 
+    -- Locals of this function in t[k] = ... are read after the right side
+    -- (like Lua's registers); everything else before it. Either way they are
+    -- snapshotted before any write, so later writes cannot replace them.
     for i, primaryExpr in ipairs(statement.lhs) do
         if(primaryExpr.kind == AstKind.AssignmentIndexing) then
             -- Later target/RHS evaluation and writes may replace these locals.
             assignmentIndexingRegs [i] = {
-                base = captureTarget(primaryExpr.base),
-                index = captureTarget(primaryExpr.index),
+                base = not self:readsLate(primaryExpr.base, funcDepth) and captureTarget(primaryExpr.base) or nil,
+                index = not self:readsLate(primaryExpr.index, funcDepth) and captureTarget(primaryExpr.index) or nil,
             };
         end
     end
@@ -65,6 +68,14 @@ return function(self, statement, funcDepth)
                     self:freeRegister(reg, false);
                 end
             end
+        end
+    end
+
+    for i, primaryExpr in ipairs(statement.lhs) do
+        if(primaryExpr.kind == AstKind.AssignmentIndexing) then
+            local regs = assignmentIndexingRegs[i];
+            regs.base = regs.base or captureTarget(primaryExpr.base);
+            regs.index = regs.index or captureTarget(primaryExpr.index);
         end
     end
 

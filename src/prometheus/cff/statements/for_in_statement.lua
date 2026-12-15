@@ -71,7 +71,8 @@ return function(self, statement, funcDepth)
     self:addStatement(Ast.AssignmentStatement({
         self:posAssignment()
     }, {
-        Ast.OrExpression(Ast.AndExpression(self:register(exprregs[3]), Ast.NumberExpression(bodyBlock.id)), Ast.NumberExpression(finalBlock.id))
+        -- the loop ends on nil only: a first value of false still runs the body
+        Ast.OrExpression(Ast.AndExpression(Ast.EqualsExpression(self:register(exprregs[3]), Ast.NilExpression()), Ast.NumberExpression(finalBlock.id)), Ast.NumberExpression(bodyBlock.id))
     }), {self.POS_REGISTER}, {exprregs[3]}, false);
 
     self:setActiveBlock(bodyBlock);

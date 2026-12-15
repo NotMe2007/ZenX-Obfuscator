@@ -11,8 +11,15 @@ return function(self, expression, funcDepth, numReturns)
     for i = 1, numReturns do
         regs[i] = self:allocRegister();
         if i == 1 then
-            local lhsReg = self:compileExpression(expression.lhs, funcDepth, 1)[1];
-            local rhsReg = self:compileExpression(expression.rhs, funcDepth, 1)[1];
+            -- .. copies its operands first, so only other operators read late
+            local lhsReg, rhsReg;
+            if expression.kind ~= Ast.AstKind.StrCatExpression and self:readsLate(expression.lhs, funcDepth) then
+                rhsReg = self:compileExpression(expression.rhs, funcDepth, 1)[1];
+                lhsReg = self:compileExpression(expression.lhs, funcDepth, 1)[1];
+            else
+                lhsReg = self:compileExpression(expression.lhs, funcDepth, 1)[1];
+                rhsReg = self:compileExpression(expression.rhs, funcDepth, 1)[1];
+            end
 
             local binaryExpr = Ast[expression.kind](self:register(lhsReg), self:register(rhsReg));
             self:addStatement(self:setRegister(regs[i], binaryExpr), {regs[i]}, {lhsReg, rhsReg}, true);

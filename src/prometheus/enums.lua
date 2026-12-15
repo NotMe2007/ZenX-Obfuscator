@@ -64,6 +64,10 @@ Enums.Conventions = {
 			"in", "local", "nil", "not", "or",
 			"repeat", "return", "then", "true", "until", "while"
 		},
+		-- Keywords only where a statement starts: "continue" is also a normal
+		-- name (local continue, t.continue, obj:continue()). Still listed in
+		-- Keywords so generated names never use it.
+		ContextualKeywords = {"continue"},
 
 		SymbolChars = chararray("+-*/%^#=~<>(){}[];:,.?|&"),
 		MaxSymbolLength = 3,

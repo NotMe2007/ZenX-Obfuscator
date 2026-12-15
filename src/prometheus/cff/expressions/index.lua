@@ -11,8 +11,14 @@ return function(self, expression, funcDepth, numReturns)
     for i = 1, numReturns do
         regs[i] = self:allocRegister();
         if i == 1 then
-            local baseReg = self:compileExpression(expression.base, funcDepth, 1)[1];
-            local indexReg = self:compileExpression(expression.index, funcDepth, 1)[1];
+            local baseReg, indexReg;
+            if self:readsLate(expression.base, funcDepth) then
+                indexReg = self:compileExpression(expression.index, funcDepth, 1)[1];
+                baseReg = self:compileExpression(expression.base, funcDepth, 1)[1];
+            else
+                baseReg = self:compileExpression(expression.base, funcDepth, 1)[1];
+                indexReg = self:compileExpression(expression.index, funcDepth, 1)[1];
+            end
 
 
 

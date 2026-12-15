@@ -5,7 +5,7 @@
 -- This Script provides a class for parsing of lua code.
 -- This Parser is Capable of parsing LuaU and Lua5.1
 --
--- Note that when parsing LuaU "continue" is treated as a Keyword, so no variable may be named "continue" even though this would be valid in LuaU
+-- In LuaU "continue" is only a keyword where a statement starts, so it can also be a name (like in Luau)
 --
 -- Settings Object:
 -- luaVersion : The LuaVersion of the Script - Currently Supported : Lua51 and LuaU
@@ -22,6 +22,22 @@ local Source = require("prometheus.source");
 local Progress = require("prometheus.progress");
 
 local AstKind = Ast.AstKind;
+
+-- `f() :: T` and `f()<<T>>` are one value, like (f())
+local function truncateToOneValue(node)
+	if node and (node.kind == AstKind.FunctionCallExpression or node.kind == AstKind.PassSelfFunctionCallExpression
+		or node.kind == AstKind.VarargExpression) then
+		node.isParenthesizedExpression = true;
+	end
+	return node;
+end
+
+-- Symbols after "continue" that make it a name in a call or an assignment
+local CONTINUE_AS_NAME = {
+	["("] = true, ["{"] = true, ["["] = true, ["."] = true, [":"] = true, ["="] = true, [","] = true,
+	["+="] = true, ["-="] = true, ["*="] = true, ["/="] = true, ["//="] = true, ["%="] = true,
+	["^="] = true, ["..="] = true,
+};
 
 local LuaVersion = Enums.LuaVersion;
 local lookupify = util.lookupify;
@@ -185,8 +201,6 @@ local function get(self)
 end
 
 local function is(self, kind, sourceOrN, n)
-	local token = peek(self, n);
-
 	local source = nil;
 	if(type(sourceOrN) == "string") then
 		source = sourceOrN;
@@ -194,6 +208,8 @@ local function is(self, kind, sourceOrN, n)
 		n = sourceOrN;
 	end
 	n = n or 0;
+	-- Peek only once n is known: is(self, kind, 2) looks two tokens ahead
+	local token = peek(self, n);
 
 	if(token.kind == kind) then
 		if(source == nil or token.source == source) then
@@ -386,11 +402,13 @@ function Parser:skipGenerics()
 	end
 end
 
--- Explicit type instantiation: f<<number>>(x)
+-- Explicit type instantiation: f<<number>>(x). Returns true when one was skipped.
 function Parser:skipTypeInstantiation()
 	if(isLuaU(self) and is(self, TokenKind.Symbol, "<") and is(self, TokenKind.Symbol, "<", 1)) then
 		self:skipAngles();
+		return true;
 	end
+	return false;
 end
 
 -- type X = ..., export type X<T> = ..., type function X(...) ... end
@@ -451,6 +469,12 @@ function Parser:interpolatedString(scope)
 			end);
 			self.tokens, self.index, self.length = savedTokens, savedIndex, savedLength;
 			if not ok then error(expr, 0) end
+			-- Each {expr} is exactly one value: `{f()}` keeps only the first
+			-- result and `{nothing()}` is nil, like (f()) in normal code.
+			if expr.kind == AstKind.FunctionCallExpression or expr.kind == AstKind.PassSelfFunctionCallExpression
+				or expr.kind == AstKind.VarargExpression then
+				expr.isParenthesizedExpression = true;
+			end
 			args[#args + 1] = expr;
 		end
 	end
@@ -562,8 +586,12 @@ function Parser:statement(scope, currentLoop)
 		return Ast.BreakStatement(currentLoop), true;
 	end
 
-	-- Continue Statement - only valid inside of Loops - only valid in LuaU
-	if(self.luaVersion == LuaVersion.LuaU and consume(self, TokenKind.Keyword, "continue")) then
+	-- Continue Statement - only valid inside of Loops - only valid in LuaU.
+	-- "continue" is a normal name too: like Luau, it is the statement unless
+	-- what follows makes it a call or an assignment (continue(), continue = 1).
+	if(self.luaVersion == LuaVersion.LuaU and is(self, TokenKind.Ident, "continue")
+		and not (is(self, TokenKind.String, 1) or (is(self, TokenKind.Symbol, 1) and CONTINUE_AS_NAME[peek(self, 1).source]))) then
+		get(self);
 		if(not currentLoop) then
 			if self.disableLog then error() end;
 			logger:error(generateError(self, "the continue Statement is only valid inside of loops"));
@@ -1127,6 +1155,7 @@ function Parser:expressionPow(scope)
 	-- LuaU type cast: expr :: Type
 	while(isLuaU(self) and consume(self, TokenKind.Symbol, "::")) do
 		self:skipType();
+		truncateToOneValue(lhs);
 	end
 
 	if(consume(self, TokenKind.Symbol, "^")) then
@@ -1219,7 +1248,9 @@ function Parser:expressionFunctionCall(scope, base)
 		return base;
 	end
 
-	self:skipTypeInstantiation();
+	if(self:skipTypeInstantiation()) then
+		truncateToOneValue(base);
+	end
 
 	-- Normal Function Call
 	local args = {};

@@ -189,6 +189,11 @@ This fork is based on Prometheus as of [commit a98c501](https://github.com/prome
 - **Web page** (`web/`, from the Prometheus playground) set up for this fork: Luau and the Roblox preset by default, published with GitHub Pages.
 - **Drag-and-drop `Obfuscate.bat`** for Windows that finds Lua by itself and asks simple questions.
 - **New `Roblox` preset** (JunkCode + EncryptStrings + ConstantArray + NumbersToExpressions + WrapInFunction, Luau): a light combo without a VM that runs reliably in Roblox executors.
+- **New `RobloxVM` preset:** the VM and tamper lock for Roblox, without Medium's flattened code. Smaller and starts faster than Medium (test hub: 131 KB and 21 ms vs 195 KB and 106 ms), same VM speed.
+- **`Message` setting** for AntiTamper and AntiDeobfuscator (upstream issue #72): the "Tamper Detected!" / "Access Denied" texts can be your own.
+- **No more doubled brackets** like `((a+b))` in the output (upstream issue #85), so output is a bit smaller.
+- **More Luau, checked against the tests from upstream PR #251 (by tlredz):** `continue` works as a normal name too (`local continue`, `t.continue`, `obj:continue()`), `type function` no longer fails, `f() :: T`, `f()<<T>>` and `{f()}` inside backtick strings are one value like in Luau, `0_x_FF` style numbers work, and hex numbers above 2^63 no longer turn negative on the web page.
+- **Same order of reads as Lua in the VM and Cff:** in `x + f()`, `x[f()]`, `t[k] = f()` or `x += f()` a change `f` makes to the local `x` is now seen, like in Lua and Luau. Weak (Cff) also had `x += x` leave `x` unchanged, and stopped a `for ... in` loop when the first value was `false`. Fixed.
 - **New `AntiDeobfuscator` step** (`src/prometheus/steps/AntiDeobfuscator.lua`), added to the Medium and Strong presets. It detects the fake environment used by common Roblox deobfuscator sandboxes and stops the script there.
 - New beginner README, and a release workflow that builds the Windows zip.
 
@@ -200,6 +205,7 @@ Check out the original Prometheus too: https://github.com/prometheus-lua/Prometh
 
 - **Prometheus** by **Elias Oelschner** ([levno-710](https://github.com/levno-710)): the obfuscator this project is built on. Original repository: https://github.com/prometheus-lua/Prometheus. The docs in [`doc/`](doc/README.md) are theirs too.
 - Everyone who [contributed to Prometheus](https://github.com/prometheus-lua/Prometheus/graphs/contributors).
+- **tlredz** ([upstream PR #251](https://github.com/prometheus-lua/Prometheus/pull/251)): the Luau test scripts in `tests/luau/upstream_*.lua` that found the Luau and evaluation order gaps fixed here.
 - `src/prometheus/bit.lua` comes from [lua-bit-numberlua](https://github.com/davidm/lua-bit-numberlua) by David Manura (MIT license).
 - Prometheus was inspired by [javascript-obfuscator](https://github.com/javascript-obfuscator/javascript-obfuscator).
 - Fork changes by [ZenX Studio](https://github.com/NotMe2007).

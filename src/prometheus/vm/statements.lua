@@ -172,9 +172,10 @@ return function(Compiler)
 	local function assignmentTarget(self, target)
 		if target.kind == K.AssignmentVariable or target.kind == K.AssignmentGlobalVariable then return {scope = target.scope, id = target.id} end
 		if target.kind == K.AssignmentIndexing then
-			local base = self:expression(target.base, 1)[1]
-			local key = self:expression(target.index, 1)[1]
-			return {base = base, key = key}
+			-- locals of this function are read after the right side (see readsLate)
+			local base = not self:readsLate(target.base) and self:expression(target.base, 1)[1] or nil
+			local key = not self:readsLate(target.index) and self:expression(target.index, 1)[1] or nil
+			return {base = base, key = key, baseNode = target.base, keyNode = target.index}
 		end
 		error("invalid assignment target: " .. tostring(target.kind))
 	end
@@ -188,6 +189,12 @@ return function(Compiler)
 		local targets = {}
 		for i, target in ipairs(node.lhs) do targets[i] = assignmentTarget(self, target) end
 		local values = emitList(self, node.rhs, #targets)
+		for _, target in ipairs(targets) do
+			if target.baseNode then
+				target.base = target.base or self:expression(target.baseNode, 1)[1]
+				target.key = target.key or self:expression(target.keyNode, 1)[1]
+			end
+		end
 		-- Lua stores a parallel assignment from right to left after evaluating RHSs.
 		for i = #targets, 1, -1 do storeTarget(self, targets[i], values[i]) end
 		release(self, values)
@@ -204,8 +211,25 @@ return function(Compiler)
 		[K.CompoundConcatStatement] = "CONCAT",
 	}
 
+	-- `x op= e` reads a local of this function after e (except ..=), and
+	-- fields, globals and upvalues before e, like Luau.
 	local function compileCompound(self, node)
-		local target = assignmentTarget(self, node.lhs)
+		local lhs = node.lhs
+		if lhs.kind == K.AssignmentVariable and node.kind ~= K.CompoundConcatStatement
+			and not lhs.scope.isGlobal and self.analysis.owners[lhs.scope] == self.owner then
+			local rhs = self:expression(node.rhs, 1)[1]
+			local old = self:readVariable(lhs.scope, lhs.id)
+			local result = self:alloc()
+			self:emit(compoundOp[node.kind], result, old, rhs)
+			self:writeVariable(lhs.scope, lhs.id, result)
+			release(self, {old, rhs, result})
+			return
+		end
+		local target = assignmentTarget(self, lhs)
+		if target.baseNode then
+			target.base = target.base or self:expression(target.baseNode, 1)[1]
+			target.key = target.key or self:expression(target.keyNode, 1)[1]
+		end
 		local old = self:alloc()
 		if target.scope then
 			local value = self:readVariable(target.scope, target.id)
@@ -217,6 +241,16 @@ return function(Compiler)
 		local rhs = self:expression(node.rhs, 1)[1]
 		local result = self:alloc()
 		self:emit(compoundOp[node.kind], result, old, rhs)
+		if target.baseNode then
+			-- the store uses the locals as they are now: t[k] //= f() where f
+			-- changes t or k reads the old t[k] and writes the new one
+			if self:readsLate(target.baseNode) then
+				self:free(target.base); target.base = self:expression(target.baseNode, 1)[1]
+			end
+			if self:readsLate(target.keyNode) then
+				self:free(target.key); target.key = self:expression(target.keyNode, 1)[1]
+			end
+		end
 		storeTarget(self, target, result)
 		release(self, {old, rhs, result})
 		if target.base then self:free(target.base); self:free(target.key) end

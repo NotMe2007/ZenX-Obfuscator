@@ -89,13 +89,26 @@ local function install(Compiler)
 			local reg = self:alloc(); self:emit("TAKE", reg, tuple, 1)
 			self:free(tuple); return reg
 		elseif kind == Kind.IndexExpression then
-			local base = self:expression(node.base, 1)[1]
-			local key = self:expression(node.index, 1)[1]
+			local base, key
+			if self:readsLate(node.base) then
+				key = self:expression(node.index, 1)[1]
+				base = self:expression(node.base, 1)[1]
+			else
+				base = self:expression(node.base, 1)[1]
+				key = self:expression(node.index, 1)[1]
+			end
 			local result = self:alloc(); self:emit("GETTABLE", result, base, key)
 			self:free(key); self:free(base); return result
 		elseif binary[kind] then
-			local left = self:expression(node.lhs, 1)[1]
-			local right = self:expression(node.rhs, 1)[1]
+			-- .. copies its operands first, so only other operators read late
+			local left, right
+			if kind ~= Kind.StrCatExpression and self:readsLate(node.lhs) then
+				right = self:expression(node.rhs, 1)[1]
+				left = self:expression(node.lhs, 1)[1]
+			else
+				left = self:expression(node.lhs, 1)[1]
+				right = self:expression(node.rhs, 1)[1]
+			end
 			local result = self:alloc(); self:emit(binary[kind], result, left, right)
 			self:free(right); self:free(left); return result
 		elseif unary[kind] then
