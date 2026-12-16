@@ -41,6 +41,8 @@ return(function(...)local o,P do local K=math.floor local a=math.random local Y=
 
 Everything runs on your own computer inside the browser. Your script is never uploaded anywhere, and the page is free (it's hosted by GitHub Pages).
 
+The **Share link** button is different: the link holds your **original** script (encoded, not encrypted), so anyone who gets it can read your source. The page warns you before it copies one. To give someone the protected script, copy or download the output instead.
+
 ### The editor helps you write the script
 
 - **Autocomplete and snippets.** Type `loadstring` and press **Enter** or **Tab**: you get `loadstring(game:HttpGet("URL"))()` with the cursor on `URL`. **Tab** jumps to the next blank. There are 78 snippets (services, `char`/`hum`/`hrp`, loops, remotes, UI, tweens, teleport, a hub skeleton and more), plus Roblox services in `GetService("...")`, class names in `Instance.new("...")`, `Enum` items, methods, and executor functions. **Ctrl+Space** opens the list, **Esc** closes it.
@@ -57,7 +59,7 @@ Want one line like `loadstring(game:HttpGet("..."))()` instead of a huge script?
 1. The first time, press **Make a token on GitHub**. GitHub opens with only the **Gists** permission ticked. Press **Generate token** and copy it.
 2. Paste the token, press **Upload and get loadstring**, then **Copy loadstring**.
 
-The page saves the **obfuscated** script (never your source) as a secret gist on **your own** GitHub account. The token only goes from your browser to GitHub. There's no ZenX server. Tick **Remember on this device** if you don't want to paste it every time. Anyone who has the loadstring can run the script, so delete the gist on GitHub to turn it off.
+The page saves the **obfuscated** script (never your source) as a secret gist on **your own** GitHub account. The token only goes from your browser to GitHub. There's no ZenX server. Tick **Remember until I close this tab** if you upload more than once; the token is never saved for good. Anyone who has the loadstring can run the script, so delete the gist on GitHub to turn it off.
 
 > The page is a quick way to test. For big scripts the Windows tool below is faster.
 

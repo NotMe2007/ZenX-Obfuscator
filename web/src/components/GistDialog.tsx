@@ -20,6 +20,7 @@ import {
   GistError,
   NEW_TOKEN_URL,
   createGist,
+  dropLegacyToken,
   forgetToken,
   loadSavedToken,
   normalizeToken,
@@ -37,6 +38,8 @@ interface GistDialogProps {
 type LastUpload = { output: string; upload: GistUpload }
 
 export function GistDialog({ open, onOpenChange, output }: GistDialogProps) {
+  // Older versions kept a remembered token in localStorage; it isn't used any more.
+  useEffect(() => dropLegacyToken(), [])
   const [savedToken, setSavedToken] = useState(() => loadSavedToken())
   const [tokenInput, setTokenInput] = useState("")
   const [changingToken, setChangingToken] = useState(false)
@@ -94,7 +97,7 @@ export function GistDialog({ open, onOpenChange, output }: GistDialogProps) {
     setTokenInput("")
     setRemember(false)
     setChangingToken(false)
-    toast("Token removed from this browser")
+    toast("Token removed")
   }
 
   async function copyLoadstring() {
@@ -181,18 +184,18 @@ export function GistDialog({ open, onOpenChange, output }: GistDialogProps) {
                 <div className="flex items-center gap-2">
                   <Switch id="gist-remember" checked={remember} onCheckedChange={setRemember} />
                   <Label htmlFor="gist-remember" className="text-sm font-normal">
-                    Remember on this device
+                    Remember until I close this tab
                   </Label>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Your token stays in this browser and is only sent to GitHub (api.github.com). There is no ZenX server. A classic token with the gist scope works too.
+                  Your token is only sent to GitHub (api.github.com). There is no ZenX server. It is never saved for good: with the switch on it is kept until you close this tab. A classic token with the gist scope works too.
                 </p>
               </div>
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-card px-3 py-2 text-sm">
                 <span className="inline-flex items-center gap-2">
                   <KeyRound className="size-4 text-muted-foreground" aria-hidden="true" />
-                  Your token is saved in this browser.
+                  Your token is kept until you close this tab.
                 </span>
                 <span className="flex gap-2">
                   <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setChangingToken(true)}>

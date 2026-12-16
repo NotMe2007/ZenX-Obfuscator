@@ -22,6 +22,7 @@ import type { EditorView } from "@codemirror/view"
 import { CodeEditor } from "@/components/CodeEditor"
 import { GistDialog } from "@/components/GistDialog"
 import { ObfuscateGuard } from "@/components/ObfuscateGuard"
+import { ShareDialog } from "@/components/ShareDialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -144,6 +145,7 @@ export default function App() {
   const [activeJob, setActiveJob] = useState<ActiveJob>("idle")
   const [copied, setCopied] = useState(false)
   const [gistOpen, setGistOpen] = useState(false)
+  const [shareOpen, setShareOpen] = useState(false)
   const [lastObfuscation, setLastObfuscation] = useState<LastObfuscation | null>(null)
   const [executor, setExecutor] = useState<ExecutorChoice>(loadExecutorChoice)
   const [guardProblems, setGuardProblems] = useState<Problem[] | null>(null)
@@ -261,9 +263,17 @@ export default function App() {
           callback()
         }
         const rejectRequest = (error: Error) => settle(() => reject(error))
-        const timeout = window.setTimeout(() => {
+        // A stuck worker is stopped and replaced, so nothing keeps running
+        // after the page says it timed out.
+        const onTimeout = () => {
           rejectRequest(new Error("Worker timed out before returning a result."))
-        }, WORKER_TIMEOUT_MS)
+          if (workerRef.current === worker) {
+            worker?.terminate()
+            workerRef.current = null
+            createWorker()
+          }
+        }
+        let timeout = window.setTimeout(onTimeout, WORKER_TIMEOUT_MS)
 
         const listener = (event: MessageEvent<WorkerResponse>) => {
           const response = event.data
@@ -272,6 +282,12 @@ export default function App() {
           }
           if (response.type === "log") {
             setLogs((current) => [...current, response.log])
+            // Obfuscating a big script can take minutes; it reports progress
+            // while it works, so only silence counts toward the timeout.
+            if (request.action === "obfuscate") {
+              window.clearTimeout(timeout)
+              timeout = window.setTimeout(onTimeout, WORKER_TIMEOUT_MS)
+            }
             return
           }
           if (response.type !== "result") {
@@ -454,7 +470,8 @@ export default function App() {
     const encoded = encodeBase64Url(JSON.stringify(payload))
     const shareUrl = new URL(window.location.href)
     shareUrl.searchParams.set("share", encoded)
-    window.history.replaceState({}, "", shareUrl)
+    // Only the clipboard gets the link: the address bar and history keep the
+    // plain page, since the link carries the original script.
     await navigator.clipboard.writeText(shareUrl.toString())
     toast.success("Share link copied")
   }
@@ -705,11 +722,11 @@ export default function App() {
               </Tooltip>
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button variant="outline" size="icon" onClick={shareLink} disabled={!lastObfuscation} aria-label="Share link">
+                  <Button variant="outline" size="icon" onClick={() => setShareOpen(true)} disabled={!lastObfuscation} aria-label="Share link">
                     <Share2 />
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent>Share link</TooltipContent>
+                <TooltipContent>Share link (contains your original script)</TooltipContent>
               </Tooltip>
             </div>
             {preset === "Strong" ? (
@@ -793,6 +810,7 @@ export default function App() {
         </section>
       </main>
       <GistDialog open={gistOpen} onOpenChange={setGistOpen} output={output} />
+      <ShareDialog open={shareOpen} onOpenChange={setShareOpen} onConfirm={() => void shareLink()} />
       <ObfuscateGuard
         problems={guardProblems}
         source={source}

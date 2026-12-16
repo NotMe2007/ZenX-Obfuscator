@@ -185,8 +185,36 @@ export async function createGist({
   }
 }
 
-/** Reads a token saved with "Remember on this device". Never throws (storage can be blocked). */
-export function loadSavedToken(storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage): string {
+// The token is kept in sessionStorage: it is gone when the tab closes, and
+// never sits in localStorage, which every page on this origin can read (on
+// GitHub Pages that is every page of the account's *.github.io site).
+function sessionStore(): Storage | undefined {
+  try {
+    return globalThis.sessionStorage
+  } catch {
+    return undefined
+  }
+}
+
+function localStore(): Storage | undefined {
+  try {
+    return globalThis.localStorage
+  } catch {
+    return undefined
+  }
+}
+
+/** Removes a token an older version saved in localStorage. Never throws. */
+export function dropLegacyToken(storage: Pick<Storage, "removeItem"> | undefined = localStore()): void {
+  try {
+    storage?.removeItem(GIST_TOKEN_STORAGE_KEY)
+  } catch {
+    // Storage blocked: nothing was saved there.
+  }
+}
+
+/** Reads a token saved with "Remember until I close this tab". Never throws (storage can be blocked). */
+export function loadSavedToken(storage: Pick<Storage, "getItem"> | undefined = sessionStore()): string {
   try {
     return storage?.getItem(GIST_TOKEN_STORAGE_KEY) ?? ""
   } catch {
@@ -194,7 +222,7 @@ export function loadSavedToken(storage: Pick<Storage, "getItem"> | undefined = g
   }
 }
 
-export function saveToken(token: string, storage: Pick<Storage, "setItem"> | undefined = globalThis.localStorage): boolean {
+export function saveToken(token: string, storage: Pick<Storage, "setItem"> | undefined = sessionStore()): boolean {
   try {
     storage?.setItem(GIST_TOKEN_STORAGE_KEY, token)
     return Boolean(storage)
@@ -203,7 +231,7 @@ export function saveToken(token: string, storage: Pick<Storage, "setItem"> | und
   }
 }
 
-export function forgetToken(storage: Pick<Storage, "removeItem"> | undefined = globalThis.localStorage): void {
+export function forgetToken(storage: Pick<Storage, "removeItem"> | undefined = sessionStore()): void {
   try {
     storage?.removeItem(GIST_TOKEN_STORAGE_KEY)
   } catch {

@@ -68,7 +68,13 @@ test("share link roundtrip keeps the same obfuscated output", async ({ browser, 
   expect(originalOutput.trim().length).toBeGreaterThan(0)
 
   await page.getByRole("button", { name: "Share link" }).click()
+  // The link holds the original script, so the page asks first.
+  const warning = page.getByRole("dialog", { name: "This link contains your original script" })
+  await expect(warning).toBeVisible()
+  await warning.getByRole("button", { name: "Copy link anyway" }).click()
   await expect(page.getByText("Share link copied")).toBeVisible()
+  // The address bar keeps the plain page.
+  expect(page.url()).not.toContain("share=")
   const sharedUrl = await page.evaluate(() => navigator.clipboard.readText())
   expect(sharedUrl).toContain("share=")
 
@@ -95,7 +101,13 @@ test("share link can be created after obfuscation fails", async ({ browser, page
   await expect(page.getByText("Obfuscation failed")).toBeVisible({ timeout: 30000 })
 
   await page.getByRole("button", { name: "Share link" }).click()
+  // The link holds the original script, so the page asks first.
+  const warning = page.getByRole("dialog", { name: "This link contains your original script" })
+  await expect(warning).toBeVisible()
+  await warning.getByRole("button", { name: "Copy link anyway" }).click()
   await expect(page.getByText("Share link copied")).toBeVisible()
+  // The address bar keeps the plain page.
+  expect(page.url()).not.toContain("share=")
   const sharedUrl = await page.evaluate(() => navigator.clipboard.readText())
   expect(sharedUrl).toContain("share=")
 
@@ -250,27 +262,29 @@ test("loadstring dialog remembers and forgets the token, and shows GitHub errors
   await page.getByRole("button", { name: "Get loadstring" }).click()
   const dialog = page.getByRole("dialog", { name: "Get a loadstring" })
   await dialog.getByLabel("GitHub token").fill("fake-test-token")
-  await dialog.getByLabel("Remember on this device").click()
+  await dialog.getByLabel("Remember until I close this tab").click()
   await dialog.getByRole("button", { name: "Upload and get loadstring" }).click()
   await expect(dialog.getByRole("alert")).toContainText("wrong or has expired")
   // A failed upload does not save the token.
-  expect(await page.evaluate(() => window.localStorage.getItem("zenx-obfuscator:gist-token"))).toBeNull()
+  expect(await page.evaluate(() => window.sessionStorage.getItem("zenx-obfuscator:gist-token"))).toBeNull()
 
   status = 201
   await dialog.getByRole("button", { name: "Upload and get loadstring" }).click()
   await expect(dialog.getByLabel("Your loadstring")).toHaveValue(/gist\.githubusercontent\.com\/tester\/x1/)
-  expect(await page.evaluate(() => window.localStorage.getItem("zenx-obfuscator:gist-token"))).toBe("fake-test-token")
+  // Kept for this tab only, never in localStorage (every page of the origin can read that).
+  expect(await page.evaluate(() => window.sessionStorage.getItem("zenx-obfuscator:gist-token"))).toBe("fake-test-token")
+  expect(await page.evaluate(() => window.localStorage.getItem("zenx-obfuscator:gist-token"))).toBeNull()
 
-  // After a reload the saved token is used without pasting it again.
+  // After a reload in the same tab the token is used without pasting it again.
   await page.reload()
   await page.getByRole("button", { name: "Obfuscate" }).click()
   await expect(page.getByText("Obfuscation complete")).toBeVisible({ timeout: 30000 })
   await page.getByRole("button", { name: "Get loadstring" }).click()
   const again = page.getByRole("dialog", { name: "Get a loadstring" })
-  await expect(again.getByText("Your token is saved in this browser.")).toBeVisible()
+  await expect(again.getByText("Your token is kept until you close this tab.")).toBeVisible()
   await expect(again.getByLabel("GitHub token")).toHaveCount(0)
 
   await again.getByRole("button", { name: "Forget token" }).click()
   await expect(again.getByLabel("GitHub token")).toBeVisible()
-  expect(await page.evaluate(() => window.localStorage.getItem("zenx-obfuscator:gist-token"))).toBeNull()
+  expect(await page.evaluate(() => window.sessionStorage.getItem("zenx-obfuscator:gist-token"))).toBeNull()
 })
