@@ -223,7 +223,7 @@ function EncryptStrings:apply(ast, _)
 	visitast(ast, nil, function(node, data)
 		-- The packed VM data string (vm/data.lua) is already unreadable without
 		-- the tamper key; decrypting it at startup would be slow.
-		if(node.kind == AstKind.StringExpression and not node.zenxPacked) then
+		if(node.kind == AstKind.StringExpression and not node.zenxPacked and not node.zenxVmString) then
 			local encrypted, seed = Encryptor.encrypt(node.value);
 			return Source.inherit(Ast.IndexExpression(Ast.VariableExpression(stringsVar), Ast.FunctionCallExpression(Ast.VariableExpression(decryptVar), {
 				Ast.StringExpression(encrypted), Ast.NumberExpression(seed),

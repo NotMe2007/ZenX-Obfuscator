@@ -63,13 +63,20 @@ function Emit.ast(proto, options)
     -- Only the large shard literal stays native. Cff protects the reconstruction call/helper.
     ast.vmData = invocation.args[1].args[1]
     -- {alphabet, shared, chunk1, ...}: mark each chunk's digit string so
-    -- string steps leave it alone (the string lists are still encrypted, and
-    -- a chunk's strings are only decrypted when its function first runs).
+    -- string steps leave it alone. The string lists are already locked with
+    -- their chunk's key (data.lua), so EncryptStrings and SplitStrings skip
+    -- them too (zenxVmString); ConstantArray may still move them.
+    local function markStrings(list)
+        assert(list.kind == Ast.AstKind.TableConstructorExpression, 'VM string list must be a table')
+        for _, entry in ipairs(list.entries) do entry.value.zenxVmString = true end
+    end
+    markStrings(ast.vmData.entries[2].value)
     for i = 3, #ast.vmData.entries do
         local chunk = ast.vmData.entries[i].value
         assert(chunk.kind == Ast.AstKind.FunctionLiteralExpression, 'VM chunk must be a function')
         local result = chunk.body.statements[1].args[1]
         result.entries[1].value.zenxPacked = true
+        markStrings(result.entries[2].value)
     end
     return ast
 end

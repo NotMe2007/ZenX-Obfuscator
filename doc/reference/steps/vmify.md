@@ -20,6 +20,14 @@ unpacked, and its strings decrypted, the first time it is called, so a memory
 dump only finds the functions that already ran and big scripts start much
 faster. Strings that two or more functions use are kept in one shared list.
 
+The VM's strings (the script's own strings and names) are stored encrypted
+with the key of their chunk, and shared strings with the main chunk's key, so
+they can only be read after the chunk's digits are parsed, hashed and its seal
+followed down the chain. The cipher's constants and form change per build.
+EncryptStrings and SplitStrings leave these strings alone (they are already
+locked), so a static decoder for EncryptStrings only finds the VM's own
+runtime strings, never the script's.
+
 Each chunk only unpacks correctly when it was not edited (the tamper lock).
 The key of a function's chunk is locked inside the chunk of the function that
 creates it, so the lock is a chain from the main function down. A damaged
