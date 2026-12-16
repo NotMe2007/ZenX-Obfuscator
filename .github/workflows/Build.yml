@@ -21,10 +21,17 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v6
 
+      # Pinned to one commit of joedf/LuaBuilds and checked against its SHA-256,
+      # so the exe in the release can't change if that branch changes. To update:
+      # pick the new commit, download the zip and put its SHA-256 here.
       - name: Download srlua (Lua 5.1)
         shell: pwsh
         run: |
-          curl.exe -sSL -o srlua.zip "https://raw.githubusercontent.com/joedf/LuaBuilds/gh-pages/hdata/srlua-5.1.5_Win32_bin.zip"
+          curl.exe -sSfL -o srlua.zip "https://raw.githubusercontent.com/joedf/LuaBuilds/8c9e3299f05f5566f1fa20922c9b1c42208a6ce7/hdata/srlua-5.1.5_Win32_bin.zip"
+          if ($LASTEXITCODE -ne 0) { throw "srlua download failed" }
+          $expected = "a27c9d4776d53e54b8f67e381bbd62ef5884c2cdc802e99db8a4bbc56912fb59"
+          $actual = (Get-FileHash -Algorithm SHA256 srlua.zip).Hash.ToLower()
+          if ($actual -ne $expected) { throw "srlua.zip SHA-256 is $actual, expected $expected" }
           tar -xf srlua.zip
           Rename-Item -Path srglue.exe -NewName glue.exe
 
