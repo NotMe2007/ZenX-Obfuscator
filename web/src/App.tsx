@@ -23,6 +23,7 @@ import { CodeEditor } from "@/components/CodeEditor"
 import { GistDialog } from "@/components/GistDialog"
 import { ObfuscateGuard } from "@/components/ObfuscateGuard"
 import { ShareDialog } from "@/components/ShareDialog"
+import { writeClipboard } from "@/lib/clipboard"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -471,9 +472,14 @@ export default function App() {
     const shareUrl = new URL(window.location.href)
     shareUrl.searchParams.set("share", encoded)
     // Only the clipboard gets the link: the address bar and history keep the
-    // plain page, since the link carries the original script.
-    await navigator.clipboard.writeText(shareUrl.toString())
-    toast.success("Share link copied")
+    // plain page, since the link carries the original script. If copying is
+    // blocked, the address bar is the only way left to hand it over.
+    if (await writeClipboard(shareUrl.toString())) {
+      toast.success("Share link copied")
+      return
+    }
+    window.history.replaceState({}, "", shareUrl)
+    toast.error("Couldn't copy the link. It is in the address bar now; copy it from there.")
   }
 
   async function runScript(kind: "input" | "output") {
